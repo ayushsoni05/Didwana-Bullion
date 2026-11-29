@@ -10,9 +10,13 @@ import {
   MessageCircle,
   Columns3,
   Landmark,
+  Lock,
+  Clock3,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { APP_INFO } from '../config/constants';
+import { getMarketTimers, t } from '../config/i18n';
 
 function scalePrice(val, itemUnit, displayUnit) {
   const n = Number(val);
@@ -48,10 +52,13 @@ export default function LiveRatesTab({
   onManualRefresh,
   refreshing,
   onOpenCalculator,
+  onOpenBooking,
+  onSharePoster,
   onOpenAlertFor,
   onOpenBankDetails,
   unit = '10g',
   onUnitChange,
+  lang = 'en',
   watchlist = [],
   onToggleWatchlist,
   siteConfig,
@@ -90,6 +97,13 @@ export default function LiveRatesTab({
     rates?.[currentTerm]?.items?.silverPeti?.bid ||
     rates?.HB?.items?.silverPeti?.bid ||
     0;
+
+  // COMEX Landed Import Parity (approximate custom duty + 3% GST) vs Mandi Spread
+  const landedGold10g = useMemo(() => {
+    if (!spot.xauUsd || !spot.usdInr) return null;
+    const cif10g = ((spot.xauUsd * spot.usdInr) / 31.1035) * 10;
+    return Math.round(cif10g * 1.06 * 1.03);
+  }, [spot.xauUsd, spot.usdInr]);
 
   const coinsCatalog = useMemo(() => {
     const g24 = rates?.HB?.items?.gold24k?.ask || gold995Ask || 0;
@@ -138,6 +152,7 @@ export default function LiveRatesTab({
     { key: 'silverChorsa', label: 'SILVER CHORSA' },
   ];
 
+  const timers = getMarketTimers();
   const contactPhone = siteConfig?.contactPhone || APP_INFO.contactPhone;
   const whatsappNumber = String(
     siteConfig?.whatsappNumber || APP_INFO.whatsappPhone || '919351214851'
@@ -205,6 +220,17 @@ export default function LiveRatesTab({
             </span>
           </div>
         </div>
+      </div>
+
+      {/* Live RTGS Cutoff & MCX Session Strip */}
+      <div className="flex items-center justify-between gap-2 rounded-xl border border-[#3D2E1A] bg-[#0F0C08] px-3 py-1.5 text-[10px]">
+        <span className="flex items-center gap-1.5 text-zinc-300">
+          <Clock3 className="h-3 w-3 text-[#D4AF37]" />
+          <strong className="text-[#E5C158]">RTGS:</strong> {timers.rtgsText}
+        </span>
+        <span className="text-zinc-400 font-mono-price">
+          <strong className="text-emerald-400">MCX:</strong> {timers.mcxText}
+        </span>
       </div>
 
       {/* 3. Terminal Switcher (Jodhpur / Sujangarh / IBJA / Compare) */}
@@ -283,6 +309,16 @@ export default function LiveRatesTab({
           >
             <Calculator className="h-3.5 w-3.5" />
           </button>
+          {onSharePoster && (
+            <button
+              type="button"
+              onClick={onSharePoster}
+              aria-label="Share Rate Poster"
+              className="rounded-xl border border-[#3D2E1A] bg-[#15100B] p-1.5 text-[#E5C158]"
+            >
+              <ImageIcon className="h-3.5 w-3.5" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onToggleAudio}
@@ -314,37 +350,75 @@ export default function LiveRatesTab({
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
-            className="overflow-hidden rounded-2xl border border-[#3D2E1A] bg-[#15100B]"
+            className="space-y-3"
           >
-            <div className="grid grid-cols-4 bg-[#F5F0E6] px-3 py-2 text-[10px] font-extrabold tracking-wider text-[#0B0907] uppercase">
-              <span>PRODUCT</span>
-              <span className="text-right">JODHPUR</span>
-              <span className="text-right">SUJANGARH</span>
-              <span className="text-right">IBJA</span>
+            <div className="overflow-hidden rounded-2xl border border-[#3D2E1A] bg-[#15100B]">
+              <div className="grid grid-cols-4 bg-[#F5F0E6] px-3 py-2 text-[10px] font-extrabold tracking-wider text-[#0B0907] uppercase">
+                <span>PRODUCT</span>
+                <span className="text-right">JODHPUR</span>
+                <span className="text-right">SUJANGARH</span>
+                <span className="text-right">IBJA</span>
+              </div>
+              <div className="divide-y divide-[#2B2012]">
+                {compareRows.map((row) => {
+                  const jdrItem = rates?.HB?.items?.[row.key] || (row.fallbackKey ? rates?.HB?.items?.[row.fallbackKey] : null);
+                  const sjgItem = rates?.MOSUN?.items?.[row.key] || (row.fallbackKey ? rates?.MOSUN?.items?.[row.fallbackKey] : null);
+                  const ibjaItem = rates?.IBJA?.items?.[row.key] || (row.fallbackKey ? rates?.IBJA?.items?.[row.fallbackKey] : null);
+                  const jdr = scalePrice(jdrItem?.ask || jdrItem?.bid, jdrItem?.unit, unit);
+                  const sjg = scalePrice(sjgItem?.ask || sjgItem?.bid, sjgItem?.unit, unit);
+                  const ibja = scalePrice(ibjaItem?.ask || ibjaItem?.bid, ibjaItem?.unit, unit);
+                  return (
+                    <div key={row.key} className="grid grid-cols-4 items-center px-3 py-3 text-xs">
+                      <span className="font-bold text-[#E5C158]">{row.label}</span>
+                      <span className="font-mono-price text-right font-bold text-white">
+                        {jdr ? `₹${formatNum(jdr)}` : '--'}
+                      </span>
+                      <span className="font-mono-price text-right font-bold text-emerald-400">
+                        {sjg ? `₹${formatNum(sjg)}` : '--'}
+                      </span>
+                      <span className="font-mono-price text-right font-bold text-zinc-300">
+                        {ibja ? `₹${formatNum(ibja)}` : '--'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-            <div className="divide-y divide-[#2B2012]">
-              {compareRows.map((row) => {
-                const jdrItem = rates?.HB?.items?.[row.key] || (row.fallbackKey ? rates?.HB?.items?.[row.fallbackKey] : null);
-                const sjgItem = rates?.MOSUN?.items?.[row.key] || (row.fallbackKey ? rates?.MOSUN?.items?.[row.fallbackKey] : null);
-                const ibjaItem = rates?.IBJA?.items?.[row.key] || (row.fallbackKey ? rates?.IBJA?.items?.[row.fallbackKey] : null);
-                const jdr = scalePrice(jdrItem?.ask || jdrItem?.bid, jdrItem?.unit, unit);
-                const sjg = scalePrice(sjgItem?.ask || sjgItem?.bid, sjgItem?.unit, unit);
-                const ibja = scalePrice(ibjaItem?.ask || ibjaItem?.bid, ibjaItem?.unit, unit);
-                return (
-                  <div key={row.key} className="grid grid-cols-4 items-center px-3 py-3 text-xs">
-                    <span className="font-bold text-[#E5C158]">{row.label}</span>
-                    <span className="font-mono-price text-right font-bold text-white">
-                      {jdr ? `₹${formatNum(jdr)}` : '--'}
-                    </span>
-                    <span className="font-mono-price text-right font-bold text-emerald-400">
-                      {sjg ? `₹${formatNum(sjg)}` : '--'}
-                    </span>
-                    <span className="font-mono-price text-right font-bold text-zinc-300">
-                      {ibja ? `₹${formatNum(ibja)}` : '--'}
-                    </span>
+
+            {/* COMEX Import Parity & Arbitrage Summary */}
+            <div className="rounded-2xl border border-[#3D2E1A] bg-[#15100B] p-3.5 text-xs space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#E5C158]">
+                  {t(lang, 'parityTitle')}
+                </span>
+                <span className="rounded bg-[#148A14]/20 px-2 py-0.5 text-[9px] font-bold text-emerald-400">
+                  Gold 995 • 10g
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-xl bg-[#0B0907] p-2">
+                  <div className="text-[9px] text-zinc-400 uppercase">Landed Parity</div>
+                  <div className="font-mono-price mt-0.5 font-extrabold text-white">
+                    {landedGold10g ? `₹${formatNum(landedGold10g)}` : '--'}
                   </div>
-                );
-              })}
+                </div>
+                <div className="rounded-xl bg-[#0B0907] p-2">
+                  <div className="text-[9px] text-zinc-400 uppercase">Jodhpur vs Parity</div>
+                  <div className="font-mono-price mt-0.5 font-extrabold text-[#E5C158]">
+                    {landedGold10g && rates?.HB?.items?.gold995?.ask
+                      ? `${rates.HB.items.gold995.ask - landedGold10g >= 0 ? '+' : ''}₹${formatNum(Math.abs(rates.HB.items.gold995.ask - landedGold10g))}`
+                      : '--'}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-[#0B0907] p-2">
+                  <div className="text-[9px] text-zinc-400 uppercase">Best RTGS Desk</div>
+                  <div className="font-mono-price mt-0.5 font-extrabold text-emerald-400">
+                    {(rates?.MOSUN?.items?.gold995_rtgs?.ask || 999999) < (rates?.HB?.items?.gold995?.ask || 999999)
+                      ? 'Sujangarh'
+                      : 'Jodhpur'}
+                  </div>
+                </div>
+              </div>
             </div>
           </motion.div>
         ) : subView === 'COINS' ? (
@@ -357,8 +431,8 @@ export default function LiveRatesTab({
           >
             <div className="grid grid-cols-12 bg-[#F5F0E6] px-3 py-2 text-[10px] font-extrabold tracking-wider text-[#0B0907] uppercase">
               <span className="col-span-6">COINS &amp; BARS</span>
-              <span className="col-span-3 text-right">BUY</span>
-              <span className="col-span-3 text-right">SELL</span>
+              <span className="col-span-3 text-right">{t(lang, 'buy')}</span>
+              <span className="col-span-3 text-right">{t(lang, 'sell')}</span>
             </div>
             <div className="divide-y divide-[#2B2012]">
               {coinsCatalog.map((c) => (
@@ -391,10 +465,10 @@ export default function LiveRatesTab({
             {/* Pale Cream Column Bar */}
             <div className="grid grid-cols-12 items-center bg-[#F5F0E6] px-3 py-2 text-[10px] font-extrabold tracking-wider text-[#0B0907] uppercase">
               <span className="col-span-6">
-                PRODUCTS <span className="font-semibold lowercase opacity-70">({unit})</span>
+                {t(lang, 'products')} <span className="font-semibold lowercase opacity-70">({unit})</span>
               </span>
-              <span className="col-span-3 text-right">BUY</span>
-              <span className="col-span-3 text-right">SELL</span>
+              <span className="col-span-3 text-right">{t(lang, 'buy')}</span>
+              <span className="col-span-3 text-right">{t(lang, 'sell')}</span>
             </div>
 
             {filteredList.length === 0 ? (
@@ -459,7 +533,7 @@ export default function LiveRatesTab({
                           </span>
                         </div>
 
-                        <div className="mt-1 flex items-center gap-1.5 pl-4 text-[9px] text-zinc-400">
+                        <div className="mt-1 flex items-center gap-2 pl-4 text-[9px] text-zinc-400">
                           <span className="truncate">{item.tag}</span>
                           <button
                             type="button"
@@ -476,6 +550,23 @@ export default function LiveRatesTab({
                           >
                             <Bell className="h-2.5 w-2.5" />
                           </button>
+                          {onOpenBooking && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenBooking({
+                                  terminal: currentTerm,
+                                  metalKey: item.key,
+                                  customAsk: item.ask || item.bid,
+                                });
+                              }}
+                              className="inline-flex items-center gap-0.5 rounded border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-1.5 py-0.5 text-[8px] font-bold uppercase text-[#E5C158]"
+                            >
+                              <Lock className="h-2 w-2" />
+                              Book
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -511,7 +602,7 @@ export default function LiveRatesTab({
       <div className="grid grid-cols-2 gap-2.5">
         <div className="rounded-xl border border-[#3D2E1A] bg-[#15100B] p-3">
           <div className="flex items-center justify-between text-[10px] font-bold text-[#E5C158]">
-            <span>● GOLD CURRENT</span>
+            <span>● {t(lang, 'goldCurrent')}</span>
             <span className="text-[9px] text-zinc-400">RTGS</span>
           </div>
           <div className="mt-2 grid grid-cols-2 gap-2 text-center">
@@ -532,7 +623,7 @@ export default function LiveRatesTab({
 
         <div className="rounded-xl border border-[#3D2E1A] bg-[#15100B] p-3">
           <div className="flex items-center justify-between text-[10px] font-bold text-[#E5C158]">
-            <span>● SILVER CURRENT</span>
+            <span>● {t(lang, 'silverCurrent')}</span>
             <span className="text-[9px] text-zinc-400">1 KG</span>
           </div>
           <div className="mt-2 grid grid-cols-2 gap-2 text-center">
@@ -556,13 +647,24 @@ export default function LiveRatesTab({
       <div className="flex items-center justify-between gap-2 rounded-xl border border-[#3D2E1A] bg-[#15100B] px-3.5 py-2.5">
         <div className="min-w-0">
           <div className="text-[9px] font-bold tracking-widest text-[#E5C158] uppercase">
-            DIRECT BOOKING DESK
+            {t(lang, 'bookingDesk')}
           </div>
           <div className="font-mono-price text-sm font-extrabold text-white">
             {contactPhone}
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {onOpenBooking && (
+            <button
+              type="button"
+              onClick={() => onOpenBooking({ terminal: currentTerm === 'COMPARE' ? 'HB' : currentTerm })}
+              aria-label="Lock Deal"
+              className="flex items-center gap-1 rounded-lg bg-[#D4AF37] px-2.5 py-2 text-[10px] font-extrabold text-[#0B0907]"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              Lock
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenBankDetails}
@@ -583,8 +685,8 @@ export default function LiveRatesTab({
           </a>
           <a
             href={`tel:${contactPhone.replace(/\s+/g, '')}`}
-            aria-label="Call Booking Desk"
-            className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#E5C158] to-[#C69749] text-[#0B0907]"
+            aria-label="Call Showroom"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#D4AF37]/40 bg-[#0B0907] text-[#E5C158]"
           >
             <Phone className="h-4 w-4" />
           </a>

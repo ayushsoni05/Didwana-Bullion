@@ -120,6 +120,35 @@ CREATE TABLE IF NOT EXISTS site_settings (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS trade_bookings (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  booking_ref VARCHAR(24) UNIQUE NOT NULL,
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  terminal VARCHAR(20) NOT NULL,
+  metal_key VARCHAR(40) NOT NULL,
+  metal_name VARCHAR(100) NOT NULL,
+  qty_grams NUMERIC(12, 3) NOT NULL,
+  locked_rate NUMERIC(12, 2) NOT NULL,
+  total_inr NUMERIC(14, 2) NOT NULL,
+  settlement_mode VARCHAR(30) NOT NULL DEFAULT 'RTGS',
+  notes TEXT,
+  status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+  admin_note TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS vault_holdings (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  metal_type VARCHAR(24) NOT NULL,
+  label VARCHAR(120) NOT NULL,
+  qty_grams NUMERIC(12, 3) NOT NULL,
+  buy_rate NUMERIC(12, 2) NOT NULL,
+  bought_at DATE DEFAULT CURRENT_DATE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS admin_notices (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES users(id) ON DELETE CASCADE,

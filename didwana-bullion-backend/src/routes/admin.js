@@ -19,7 +19,8 @@ router.get('/overview', async (_req, res) => {
           (SELECT COUNT(*)::int FROM users WHERE last_location_source = 'GPS') AS gps_verified_users,
           (SELECT COUNT(*)::int FROM user_sessions WHERE revoked_at IS NULL AND expires_at > NOW()) AS active_sessions,
           (SELECT COUNT(*)::int FROM price_alerts WHERE is_active = TRUE) AS active_alerts,
-          (SELECT COUNT(*)::int FROM news_posts WHERE is_published = TRUE) AS published_news
+          (SELECT COUNT(*)::int FROM news_posts WHERE is_published = TRUE) AS published_news,
+          (SELECT COUNT(*)::int FROM trade_bookings WHERE status = 'PENDING') AS pending_bookings
       `),
       pool.query(`
         SELECT COALESCE(last_city, 'Unknown') AS city,
@@ -455,6 +456,51 @@ router.get('/alerts', async (_req, res) => {
     return res.json({ alerts: result.rows });
   } catch {
     return res.status(500).json({ error: 'Unable to load user price alerts.' });
+  }
+});
+
+// 11. Trade Desk Bookings Queue
+router.get('/bookings', async (_req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT tb.*, u.name AS user_name, u.phone AS user_phone, u.email AS user_email
+       FROM trade_bookings tb
+       JOIN users u ON u.id = tb.user_id
+       ORDER BY tb.created_at DESC
+       LIMIT 120`
+    );
+    return res.json({ bookings: result.rows });
+  } catch {
+    return res.status(500).json({ error: 'Unable to load trade bookings.' });
+  }
+});
+
+router.patch('/bookings/:id', async (req, res) => {
+  try {
+    const { status, adminNote = '' } = req.body || {};
+    const nextStatus = String(status || '').toUpperCase();
+    if (!['PENDING', 'CONFIRMED', 'SETTLED', 'CANCELLED'].includes(nextStatus)) {
+      return res.status(400).json({ error: 'Invalid booking status.' });
+    }
+    const result = await pool.query(
+      `UPDATE trade_bookings
+       SET status = $1, admin_note = $2, updated_at = NOW()
+       WHERE id = $3
+       RETURNING *`,
+      [nextStatus, String(adminNote || '').slice(0, 400), req.params.id]
+    );
+    if (!result.rows.length) {
+      return res.status(404).json({ error: 'Booking not found.' });
+    }
+    await logAudit(
+      req.user.sub,
+      'TRADE_BOOKING_STATUS',
+      req.ip,
+      `${result.rows[0].booking_ref} -> ${nextStatus}`
+    );
+    return res.json({ booking: result.rows[0] });
+  } catch {
+    return res.status(500).json({ error: 'Unable to update booking status.' });
   }
 });
 

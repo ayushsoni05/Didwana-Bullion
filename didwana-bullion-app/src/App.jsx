@@ -22,7 +22,10 @@ import SplashGate, { GoldCrest } from './components/SplashGate';
 import AuthScreens from './components/AuthScreens';
 import LiveRatesTab from './components/LiveRatesTab';
 import { BankDetailsModal, CalculatorModal, PriceAlertsModal } from './components/BullionModals';
+import { TradeBookingModal } from './components/TradeBookingModal';
+import { VaultModal } from './components/VaultModal';
 import { FloatingDock } from './components/ui/FloatingDock';
+import { shareRatePoster } from './services/ratePoster';
 const ChartsTab = lazy(() => import('./components/ChartsTab'));
 const AccountTab = lazy(() => import('./components/AccountTab'));
 const NewsTab = lazy(() => import('./components/NewsTab'));
@@ -79,6 +82,9 @@ export default function App() {
   const [legalDoc, setLegalDoc] = useState(null);
   const [showCalculator, setShowCalculator] = useState(false);
   const [calcPreset, setCalcPreset] = useState(null);
+  const [showBooking, setShowBooking] = useState(false);
+  const [bookingPreset, setBookingPreset] = useState(null);
+  const [showVault, setShowVault] = useState(false);
   const [showAlerts, setShowAlerts] = useState(false);
   const [showBankDetails, setShowBankDetails] = useState(false);
   const [alertPreset, setAlertPreset] = useState(null);
@@ -476,6 +482,14 @@ export default function App() {
     }
   };
 
+  const handleSharePosterImage = async () => {
+    try {
+      await shareRatePoster(rates, siteConfig);
+    } catch {
+      await handleShareRates();
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#FAF7F2] dark:bg-[#0B0907] text-zinc-900 dark:text-[#F5F2EB] transition-colors duration-200">
       {booting && (
@@ -630,6 +644,11 @@ export default function App() {
                     setCalcPreset(preset || null);
                     setShowCalculator(true);
                   }}
+                  onOpenBooking={(preset) => {
+                    setBookingPreset(preset || null);
+                    setShowBooking(true);
+                  }}
+                  onSharePoster={handleSharePosterImage}
                   onOpenAlertFor={(preset) => {
                     setAlertPreset(preset || null);
                     setShowAlerts(true);
@@ -637,6 +656,7 @@ export default function App() {
                   onOpenBankDetails={() => setShowBankDetails(true)}
                   unit={prefs.unit || '10g'}
                   onUnitChange={(unit) => handleUpdatePrefs({ unit })}
+                  lang={prefs.lang || 'en'}
                   watchlist={prefs.watchlist || []}
                   onToggleWatchlist={handleToggleWatchlist}
                   siteConfig={siteConfig}
@@ -687,6 +707,12 @@ export default function App() {
                     isAdmin={isAdmin}
                     onOpenAdminPanel={() => setActiveTab('admin')}
                     onOpenBankDetails={() => setShowBankDetails(true)}
+                    onOpenBooking={() => {
+                      setBookingPreset(null);
+                      setShowBooking(true);
+                    }}
+                    onOpenVault={() => setShowVault(true)}
+                    onSharePoster={handleSharePosterImage}
                     siteConfig={siteConfig}
                   />
                 </Suspense>
@@ -723,10 +749,18 @@ export default function App() {
             alertsCount={alerts.length}
             unit={prefs.unit || '10g'}
             onUnitChange={(unit) => handleUpdatePrefs({ unit })}
+            lang={prefs.lang || 'en'}
+            onLangChange={(lang) => handleUpdatePrefs({ lang })}
             onOpenCalculator={() => {
               setCalcPreset(null);
               setShowCalculator(true);
             }}
+            onOpenBooking={() => {
+              setBookingPreset(null);
+              setShowBooking(true);
+            }}
+            onOpenVault={() => setShowVault(true)}
+            onSharePoster={handleSharePosterImage}
             onOpenAlerts={() => {
               setAlertPreset(null);
               setShowAlerts(true);
@@ -764,6 +798,27 @@ export default function App() {
         onClose={() => setShowCalculator(false)}
         rates={rates}
         preset={calcPreset}
+        siteConfig={siteConfig}
+        onBookDeal={(preset) => {
+          setBookingPreset(preset || null);
+          setShowBooking(true);
+        }}
+      />
+
+      <TradeBookingModal
+        open={showBooking}
+        onClose={() => setShowBooking(false)}
+        rates={rates}
+        preset={bookingPreset}
+        siteConfig={siteConfig}
+      />
+
+      <VaultModal
+        open={showVault}
+        onClose={() => setShowVault(false)}
+        rates={rates}
+        privacyMask={Boolean(prefs.privacyMask)}
+        onTogglePrivacy={() => handleUpdatePrefs({ privacyMask: !prefs.privacyMask })}
       />
 
       <PriceAlertsModal

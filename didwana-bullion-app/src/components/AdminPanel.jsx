@@ -19,6 +19,7 @@ import {
   Megaphone,
   Bell,
   ChevronRight,
+  Receipt,
 } from 'lucide-react';
 import { adminApi } from '../services/api';
 import { LuxurySelect } from './ui/LuxurySelect';
@@ -26,6 +27,7 @@ import { UserDossierModal } from './admin/UserDossierModal';
 
 const ADMIN_TABS = [
   { id: 'overview', label: 'Overview', Icon: LayoutDashboard },
+  { id: 'bookings', label: 'Bookings', Icon: Receipt },
   { id: 'users', label: 'Users & GPS', Icon: Users },
   { id: 'news', label: 'News CMS', Icon: Newspaper },
   { id: 'site', label: 'Site Control', Icon: Sliders },
@@ -68,9 +70,10 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
   // Site Config state
   const [configDraft, setConfigDraft] = useState(siteConfig || {});
 
-  // Audit & Alerts state
+  // Audit & Alerts + Bookings state
   const [auditLogs, setAuditLogs] = useState([]);
   const [allAlerts, setAllAlerts] = useState([]);
+  const [adminBookings, setAdminBookings] = useState([]);
 
   useEffect(() => {
     if (siteConfig) setConfigDraft(siteConfig);
@@ -83,6 +86,9 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
       if (target === 'overview') {
         const res = await adminApi.getOverview();
         setOverview(res);
+      } else if (target === 'bookings') {
+        const res = await adminApi.getBookings();
+        setAdminBookings(res.bookings || []);
       } else if (target === 'users') {
         const res = await adminApi.getUsers({
           q: userSearch,
@@ -235,6 +241,18 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
     }
   };
 
+  const handleUpdateBooking = async (bookingId, status) => {
+    try {
+      const res = await adminApi.updateBooking(bookingId, { status });
+      if (res?.booking) {
+        setAdminBookings((prev) => prev.map((b) => (b.id === bookingId ? { ...b, ...res.booking } : b)));
+        setStatusMsg(`Booking ${res.booking.booking_ref} updated to ${status}.`);
+      }
+    } catch (e) {
+      setErrMsg(e.message || 'Could not update booking.');
+    }
+  };
+
   const st = overview.stats || {};
 
   return (
@@ -305,7 +323,8 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
               { label: 'Active 24h', val: st.active_24h ?? 0, tone: 'text-sky-400' },
               { label: 'GPS Verified', val: st.gps_verified_users ?? 0, tone: 'text-[#D4AF37]' },
               { label: 'Active Sessions', val: st.active_sessions ?? 0, tone: 'text-zinc-200' },
-              { label: 'Price Alerts', val: st.active_alerts ?? 0, tone: 'text-amber-400' },
+              { label: 'Active Alerts', val: st.active_alerts ?? 0, tone: 'text-amber-400' },
+              { label: 'Pending Bookings', val: st.pending_bookings ?? 0, tone: 'text-emerald-400' },
               { label: 'Published News', val: st.published_news ?? 0, tone: 'text-emerald-400' },
               { label: 'Blocked Users', val: st.blocked_users ?? 0, tone: 'text-rose-400' },
             ].map((kpi) => (
@@ -850,6 +869,7 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
                 { key: 'enableCharts', label: 'Enable Charts Tab' },
                 { key: 'enableCalculator', label: 'Enable Calculator' },
                 { key: 'enableAlerts', label: 'Enable Price Alerts' },
+                { key: 'enableBookings', label: 'Enable Rate-Lock Bookings' },
                 { key: 'registrationsOpen', label: 'Allow New Signups' },
                 { key: 'maintenanceMode', label: 'Maintenance Mode' },
               ].map((t) => (
@@ -882,6 +902,49 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
               />
             )}
 
+            <div className="border-t border-white/10 pt-3 space-y-2.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#E6CB94]">
+                Showroom Settlement Bank &amp; UPI QR
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={configDraft.bankAccountName || ''}
+                  onChange={(e) => setConfigDraft({ ...configDraft, bankAccountName: e.target.value })}
+                  placeholder="Account / Firm Name"
+                  className="w-full rounded-xl border border-white/10 bg-zinc-50 dark:bg-[#0B0907] px-3 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  value={configDraft.bankBranch || ''}
+                  onChange={(e) => setConfigDraft({ ...configDraft, bankBranch: e.target.value })}
+                  placeholder="Branch (Station Road, Didwana)"
+                  className="w-full rounded-xl border border-white/10 bg-zinc-50 dark:bg-[#0B0907] px-3 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  value={configDraft.bankAccountNumber || ''}
+                  onChange={(e) => setConfigDraft({ ...configDraft, bankAccountNumber: e.target.value })}
+                  placeholder="Bank Account Number"
+                  className="font-mono-price w-full rounded-xl border border-white/10 bg-zinc-50 dark:bg-[#0B0907] px-3 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  value={configDraft.bankIfsc || ''}
+                  onChange={(e) => setConfigDraft({ ...configDraft, bankIfsc: e.target.value.toUpperCase() })}
+                  placeholder="IFSC Code (e.g. SBIN0001234)"
+                  className="font-mono-price w-full rounded-xl border border-white/10 bg-zinc-50 dark:bg-[#0B0907] px-3 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  value={configDraft.bankUpiId || ''}
+                  onChange={(e) => setConfigDraft({ ...configDraft, bankUpiId: e.target.value })}
+                  placeholder="UPI ID (auto-generates QR code)"
+                  className="font-mono-price sm:col-span-2 w-full rounded-xl border border-white/10 bg-zinc-50 dark:bg-[#0B0907] px-3 py-2 text-xs"
+                />
+              </div>
+            </div>
+
             <button
               type="submit"
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E6CB94] to-[#C9A452] py-3 text-xs font-bold text-[#0B0907]"
@@ -891,6 +954,67 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
             </button>
           </div>
         </form>
+      )}
+
+      {/* 2. TRADE DESK BOOKINGS QUEUE */}
+      {section === 'bookings' && (
+        <div className="rounded-3xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#15100B] p-4 space-y-3 text-xs">
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-[#9A7422] dark:text-[#E6CB94]">
+              Incoming Rate-Lock Deals ({adminBookings.length})
+            </h3>
+            <span className="text-[10px] text-zinc-400">Live Customer Slips</span>
+          </div>
+          {adminBookings.length === 0 ? (
+            <p className="py-6 text-center text-zinc-400">No deal requests yet.</p>
+          ) : (
+            <div className="space-y-2.5">
+              {adminBookings.map((b) => (
+                <div
+                  key={b.id}
+                  className="rounded-2xl border border-white/10 bg-zinc-50 dark:bg-[#0B0907] p-3.5 space-y-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="font-mono-price font-bold text-[#E5C158]">{b.booking_ref}</span>
+                      <span className="ml-2 font-bold text-zinc-900 dark:text-white">
+                        {b.user_name}
+                      </span>
+                      <span className="ml-1 text-zinc-400">({b.user_phone})</span>
+                    </div>
+                    <span className="rounded-full bg-[#D4AF37]/15 px-2 py-0.5 text-[10px] font-bold text-[#E5C158]">
+                      {b.status}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-zinc-300">
+                    <span>
+                      {b.metal_name} • {b.qty_grams}g • {b.settlement_mode}
+                    </span>
+                    <span className="font-mono-price font-extrabold text-white">
+                      ₹{Math.round(Number(b.total_inr || 0)).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {['CONFIRMED', 'SETTLED', 'CANCELLED'].map((stKey) => (
+                      <button
+                        key={stKey}
+                        type="button"
+                        onClick={() => handleUpdateBooking(b.id, stKey)}
+                        className={`rounded-lg border px-2.5 py-1 text-[10px] font-bold ${
+                          b.status === stKey
+                            ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0B0907]'
+                            : 'border-white/10 text-zinc-300 hover:border-[#D4AF37]/50'
+                        }`}
+                      >
+                        {stKey}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       )}
 
       {/* 5. GLOBAL AUDIT LOGS & ALERTS */}

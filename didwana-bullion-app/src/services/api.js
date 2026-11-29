@@ -1,6 +1,6 @@
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { API_BASE_URL, AUTH_BASE_URL } from '../config/constants';
-import { authStorage } from './storage';
+import { authStorage, localLedgerStorage } from './storage';
 
 let refreshPromise = null;
 
@@ -312,6 +312,108 @@ export const adminApi = {
   },
   async getAllAlerts() {
     return request('/api/admin/alerts', { method: 'GET' }, AUTH_BASE_URL);
+  },
+  async getBookings() {
+    return request('/api/admin/bookings', { method: 'GET' }, AUTH_BASE_URL);
+  },
+  async updateBooking(id, payload) {
+    return request(`/api/admin/bookings/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }, AUTH_BASE_URL);
+  },
+};
+
+export const bookingsApi = {
+  async list() {
+    try {
+      const res = await request('/api/bookings', { method: 'GET' }, AUTH_BASE_URL);
+      if (Array.isArray(res?.bookings)) {
+        localLedgerStorage.saveBookings(res.bookings);
+        return res;
+      }
+    } catch {
+      // Fallback gracefully to locally cached slips if backend route is unavailable
+    }
+    return { bookings: localLedgerStorage.getBookings() };
+  },
+  async create(payload) {
+    try {
+      const res = await request('/api/bookings', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }, AUTH_BASE_URL);
+      if (res?.booking) {
+        const merged = [res.booking, ...localLedgerStorage.getBookings()].slice(0, 50);
+        localLedgerStorage.saveBookings(merged);
+        return res;
+      }
+    } catch {
+      // Create deterministic offline slip so trader can share immediately on WhatsApp
+    }
+    const localSlip = {
+      id: `local-${Date.now()}`,
+      booking_ref: `DB-${Math.floor(100000 + Math.random() * 900000)}`,
+      terminal: payload.terminal,
+      metal_key: payload.metalKey,
+      metal_name: payload.metalName,
+      qty_grams: payload.qtyGrams,
+      locked_rate: payload.lockedRate,
+      total_inr: payload.totalInr,
+      settlement_mode: payload.settlementMode || 'RTGS',
+      notes: payload.notes || '',
+      status: 'PENDING',
+      created_at: new Date().toISOString(),
+    };
+    localLedgerStorage.saveBookings([localSlip, ...localLedgerStorage.getBookings()]);
+    return { booking: localSlip };
+  },
+};
+
+export const holdingsApi = {
+  async list() {
+    try {
+      const res = await request('/api/bookings/holdings', { method: 'GET' }, AUTH_BASE_URL);
+      if (Array.isArray(res?.holdings)) {
+        localLedgerStorage.saveHoldings(res.holdings);
+        return res;
+      }
+    } catch {
+      // Offline fallback
+    }
+    return { holdings: localLedgerStorage.getHoldings() };
+  },
+  async create(payload) {
+    try {
+      const res = await request('/api/bookings/holdings', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }, AUTH_BASE_URL);
+      if (res?.holding) {
+        localLedgerStorage.saveHoldings([res.holding, ...localLedgerStorage.getHoldings()]);
+        return res;
+      }
+    } catch {
+      // Offline fallback
+    }
+    const localItem = {
+      id: `local-${Date.now()}`,
+      metal_type: payload.metalType,
+      label: payload.label,
+      qty_grams: payload.qtyGrams,
+      buy_rate: payload.buyRate,
+      created_at: new Date().toISOString(),
+    };
+    localLedgerStorage.saveHoldings([localItem, ...localLedgerStorage.getHoldings()]);
+    return { holding: localItem };
+  },
+  async remove(id) {
+    const next = localLedgerStorage.getHoldings().filter((h) => h.id !== id);
+    localLedgerStorage.saveHoldings(next);
+    if (!String(id).startsWith('local-')) {
+      return request(`/api/bookings/holdings/${encodeURIComponent(id)}`, { method: 'DELETE' }, AUTH_BASE_URL).catch(() => null);
+    }
+    return { success: true };
   },
 };
 

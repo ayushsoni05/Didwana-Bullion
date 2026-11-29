@@ -20,6 +20,11 @@ import {
   RefreshCw,
   Crown,
   Landmark,
+  Vault,
+  Receipt,
+  Image as ImageIcon,
+  Languages,
+  EyeOff,
 } from 'lucide-react';
 import { APP_INFO } from '../config/constants';
 import { authApi } from '../services/api';
@@ -36,6 +41,9 @@ export default function AccountTab({
   isAdmin = false,
   onOpenAdminPanel,
   onOpenBankDetails,
+  onOpenBooking,
+  onOpenVault,
+  onSharePoster,
   siteConfig,
 }) {
   const [showChangePw, setShowChangePw] = useState(false);
@@ -223,6 +231,32 @@ export default function AccountTab({
             Bank A/C
           </button>
         </div>
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={onOpenBooking}
+            className="flex items-center justify-center gap-1 rounded-xl border border-[#D4AF37]/30 bg-[#0B0907] py-2 text-[11px] font-bold text-[#E5C158]"
+          >
+            <Receipt className="h-3.5 w-3.5" />
+            Deal Slips
+          </button>
+          <button
+            type="button"
+            onClick={onOpenVault}
+            className="flex items-center justify-center gap-1 rounded-xl border border-[#D4AF37]/30 bg-[#0B0907] py-2 text-[11px] font-bold text-[#E5C158]"
+          >
+            <Vault className="h-3.5 w-3.5" />
+            My Vault
+          </button>
+          <button
+            type="button"
+            onClick={onSharePoster}
+            className="flex items-center justify-center gap-1 rounded-xl border border-[#D4AF37]/30 bg-[#0B0907] py-2 text-[11px] font-bold text-[#E5C158]"
+          >
+            <ImageIcon className="h-3.5 w-3.5" />
+            Poster
+          </button>
+        </div>
         <div className="flex items-start gap-2 text-[11px] text-zinc-500">
           <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D4AF37]" />
           <span>{siteConfig?.showroomAddress || APP_INFO.address}</span>
@@ -312,6 +346,34 @@ export default function AccountTab({
               { value: 'tola', label: '1 Tola' },
             ]}
           />
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5 pt-1">
+          <button
+            type="button"
+            onClick={() => onUpdatePrefs({ lang: prefs.lang === 'hi' ? 'en' : 'hi' })}
+            className="flex items-center justify-between rounded-xl border border-zinc-200 dark:border-white/10 px-3 py-2 text-xs font-semibold text-zinc-800 dark:text-zinc-200"
+          >
+            <span className="flex items-center gap-1.5">
+              <Languages className="h-3.5 w-3.5 text-[#D4AF37]" />
+              Language
+            </span>
+            <span className="font-bold text-[#E5C158]">{prefs.lang === 'hi' ? 'हिन्दी' : 'EN'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onUpdatePrefs({ privacyMask: !prefs.privacyMask })}
+            className="flex items-center justify-between rounded-xl border border-zinc-200 dark:border-white/10 px-3 py-2 text-xs font-semibold text-zinc-800 dark:text-zinc-200"
+          >
+            <span className="flex items-center gap-1.5">
+              <EyeOff className="h-3.5 w-3.5 text-[#D4AF37]" />
+              Hide ₹ Vault
+            </span>
+            <span className={`font-bold ${prefs.privacyMask ? 'text-emerald-400' : 'text-zinc-400'}`}>
+              {prefs.privacyMask ? 'ON' : 'OFF'}
+            </span>
+          </button>
         </div>
       </div>
 

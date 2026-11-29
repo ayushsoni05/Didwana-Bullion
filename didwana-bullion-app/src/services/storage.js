@@ -9,6 +9,8 @@ const KEYS = {
   COOKIE_PREFS: 'db_cookie_prefs',
   FUNC_PREFS: 'db_functional_prefs',
   LAST_RATES: 'db_last_rates',
+  LOCAL_BOOKINGS: 'db_local_bookings',
+  LOCAL_HOLDINGS: 'db_local_holdings',
 };
 
 const DEFAULT_COOKIE_PREFS = {
@@ -24,6 +26,8 @@ const DEFAULT_FUNCTIONAL_PREFS = {
   chartRange: 'LIVE',
   theme: 'dark', // 'dark' | 'light' | 'system'
   unit: '10g', // '10g' | '1g' | 'tola'
+  lang: 'en', // 'en' | 'hi'
+  privacyMask: false,
   watchlist: ['HB:gold995', 'MOSUN:gold995_rtgs', 'HB:silverPeti'],
   savedNewsIds: [],
   lastReadNewsAt: null,
@@ -177,5 +181,28 @@ export const consentStorage = {
     const next = { ...this.getFunctionalPrefs(), ...partial };
     safeSet(localStorage, KEYS.FUNC_PREFS, JSON.stringify(next));
     return next;
+  },
+};
+
+export const localLedgerStorage = {
+  getBookings() {
+    try {
+      return JSON.parse(safeGet(localStorage, KEYS.LOCAL_BOOKINGS) || '[]');
+    } catch {
+      return [];
+    }
+  },
+  saveBookings(list) {
+    safeSet(localStorage, KEYS.LOCAL_BOOKINGS, JSON.stringify((list || []).slice(0, 50)));
+  },
+  getHoldings() {
+    try {
+      return JSON.parse(safeGet(localStorage, KEYS.LOCAL_HOLDINGS) || '[]');
+    } catch {
+      return [];
+    }
+  },
+  saveHoldings(list) {
+    safeSet(localStorage, KEYS.LOCAL_HOLDINGS, JSON.stringify((list || []).slice(0, 100)));
   },
 };

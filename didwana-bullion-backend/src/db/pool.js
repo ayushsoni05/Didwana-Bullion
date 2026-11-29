@@ -39,8 +39,14 @@ export const DEFAULT_SITE_CONFIG = {
   enableCharts: true,
   enableCalculator: true,
   enableAlerts: true,
+  enableBookings: true,
+  bankAccountName: 'New Monika Jewellers',
+  bankBranch: 'Station Road, Didwana',
+  bankAccountNumber: '',
+  bankIfsc: '',
+  bankUpiId: '',
   minApkVersion: '8.0.0',
-  latestApkVersion: '9.0.0',
+  latestApkVersion: '13.0.0',
   latestApkUrl: 'https://github.com/ayushsoni05/Didwana-Bullion/releases/latest',
 };
 
@@ -227,6 +233,40 @@ export async function initDb() {
     );
 
     CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_logs (user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS trade_bookings (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      booking_ref VARCHAR(24) UNIQUE NOT NULL,
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      terminal VARCHAR(20) NOT NULL,
+      metal_key VARCHAR(40) NOT NULL,
+      metal_name VARCHAR(100) NOT NULL,
+      qty_grams NUMERIC(12, 3) NOT NULL,
+      locked_rate NUMERIC(12, 2) NOT NULL,
+      total_inr NUMERIC(14, 2) NOT NULL,
+      settlement_mode VARCHAR(30) NOT NULL DEFAULT 'RTGS',
+      notes TEXT,
+      status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'CONFIRMED', 'SETTLED', 'CANCELLED')),
+      admin_note TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_bookings_user ON trade_bookings (user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_bookings_status ON trade_bookings (status, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS vault_holdings (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      metal_type VARCHAR(24) NOT NULL,
+      label VARCHAR(120) NOT NULL,
+      qty_grams NUMERIC(12, 3) NOT NULL,
+      buy_rate NUMERIC(12, 2) NOT NULL,
+      bought_at DATE DEFAULT CURRENT_DATE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_holdings_user ON vault_holdings (user_id, created_at DESC);
   `;
   await pool.query(sql);
 

@@ -432,6 +432,78 @@ export const alertsApi = {
   },
 };
 
+async function fetchYahooChartDirect(symbol, yahooRange, interval) {
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${encodeURIComponent(yahooRange)}&interval=${encodeURIComponent(interval)}`;
+  const res = await CapacitorHttp.request({
+    url,
+    method: 'GET',
+    headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14)' },
+    connectTimeout: 12000,
+    readTimeout: 12000,
+  });
+  const json = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+  const result = json?.chart?.result?.[0];
+  const timestamps = result?.timestamp || [];
+  const closes = result?.indicators?.quote?.[0]?.close || [];
+  return timestamps
+    .map((ts, idx) => ({ ts: Number(ts) * 1000, close: Number(closes[idx]) }))
+    .filter((pt) => Number.isFinite(pt.ts) && Number.isFinite(pt.close) && pt.close > 0);
+}
+
+async function fetchYahooHistoryFallback(normRange) {
+  const mapCfg = {
+    '1d': { yahooRange: '2d', interval: '15m' },
+    '1w': { yahooRange: '10d', interval: '1h' },
+    '1m': { yahooRange: '1mo', interval: '1d' },
+    '1y': { yahooRange: '1y', interval: '1d' },
+  };
+  const cfg = mapCfg[normRange] || mapCfg['1d'];
+  const [goldPts, silverPts, fxPts] = await Promise.all([
+    fetchYahooChartDirect('GC=F', cfg.yahooRange, cfg.interval),
+    fetchYahooChartDirect('SI=F', cfg.yahooRange, cfg.interval),
+    fetchYahooChartDirect('INR=X', cfg.yahooRange, cfg.interval === '15m' || cfg.interval === '1h' ? '1h' : '1d'),
+  ]);
+  const fxByDay = new Map();
+  let lastFx = 85;
+  for (const f of fxPts) {
+    fxByDay.set(new Date(f.ts).toISOString().slice(0, 10), f.close);
+    lastFx = f.close;
+  }
+  const silverByKey = new Map();
+  for (const s of silverPts) {
+    const k = normRange === '1m' || normRange === '1y'
+      ? new Date(s.ts).toISOString().slice(0, 10)
+      : Math.round(s.ts / (15 * 60 * 1000));
+    silverByKey.set(k, s.close);
+  }
+  let lastAg = silverPts[silverPts.length - 1]?.close || 40;
+  let combined = goldPts.map((g) => {
+    const dayKey = new Date(g.ts).toISOString().slice(0, 10);
+    const k = normRange === '1m' || normRange === '1y' ? dayKey : Math.round(g.ts / (15 * 60 * 1000));
+    const xag = silverByKey.get(k) || lastAg;
+    lastAg = xag;
+    const fx = fxByDay.get(dayKey) || lastFx;
+    return {
+      t: new Date(g.ts).toISOString(),
+      xauUsd: Number(g.close.toFixed(2)),
+      xagUsd: Number(xag.toFixed(2)),
+      usdInr: Number(fx.toFixed(2)),
+      rawGold10g: Math.round(((g.close * fx) / 31.1035) * 10),
+      rawSilver1kg: Math.round(((xag * fx) / 31.1035) * 1000),
+    };
+  });
+  if (normRange === '1d' && combined.length > 0) {
+    const cutoff = new Date(combined[combined.length - 1].t).getTime() - 24 * 60 * 60 * 1000;
+    const trimmed = combined.filter((p) => new Date(p.t).getTime() >= cutoff);
+    combined = trimmed.length >= 8 ? trimmed : combined.slice(-24);
+  } else if (normRange === '1w' && combined.length > 0) {
+    const cutoff = new Date(combined[combined.length - 1].t).getTime() - 7 * 24 * 60 * 60 * 1000;
+    const trimmed = combined.filter((p) => new Date(p.t).getTime() >= cutoff);
+    if (trimmed.length >= 10) combined = trimmed;
+  }
+  return { success: true, source: 'yahoo-direct', currency: 'inr', range: normRange, chart: combined };
+}
+
 export const pricesApi = {
   async getLatest() {
     return request('/api/prices/latest', { method: 'GET' });
@@ -443,6 +515,30 @@ export const pricesApi = {
 
   async getHistory(range = '1D') {
     const normalizedRange = String(range || '1D').toLowerCase();
+    try {
+      const backendRes = await request(
+        `/api/prices/history?range=${encodeURIComponent(normalizedRange)}`,
+        { method: 'GET', timeout: 14000 },
+        AUTH_BASE_URL
+      );
+      if (Array.isArray(backendRes?.chart) && backendRes.chart.length >= 4) {
+        return backendRes;
+      }
+    } catch {
+      // Fall through to Capacitor native direct market feed or upstream relay
+    }
+
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const directRes = await fetchYahooHistoryFallback(normalizedRange);
+        if (Array.isArray(directRes?.chart) && directRes.chart.length >= 4) {
+          return directRes;
+        }
+      } catch {
+        // Fall through to legacy upstream endpoint
+      }
+    }
+
     return request(`/api/prices/history?range=${encodeURIComponent(normalizedRange)}`, {
       method: 'GET',
     });
@@ -1062,4 +1158,76 @@ export function applySiteRateOffsets(norm, siteConfig) {
     MOSUN: adjustTerm(norm.MOSUN, mosunGoldOff, mosunSilverOff),
     IBJA: adjustTerm(norm.IBJA, ibjaGoldOff, 0),
   };
+}
+
+/**
+ * Calibrates historical COMEX+FX INR candles cleanly to live regional mandi quotes
+ * (preserving true historical market curves back 1 year while matching today's INR prices).
+ */
+export function calibrateHistorySeries(history, liveRates, metal) {
+  if (!Array.isArray(history) || history.length === 0) return [];
+  const isSilver = metal === 'silverPeti';
+  const hbLookupKey = metal === 'gold995_rtgs' ? 'gold995' : metal;
+  const ibjaLookupKey = metal === 'gold995_rtgs' ? 'gold995' : metal;
+
+  const curHb = Number(
+    liveRates?.HB?.items?.[hbLookupKey]?.ask || liveRates?.HB?.items?.[hbLookupKey]?.bid || 0
+  );
+  const curSjg = Number(
+    liveRates?.MOSUN?.items?.[metal]?.ask || liveRates?.MOSUN?.items?.[metal]?.bid || 0
+  );
+  const curIbja = Number(
+    liveRates?.IBJA?.items?.[ibjaLookupKey]?.ask || liveRates?.IBJA?.items?.[ibjaLookupKey]?.bid || 0
+  );
+
+  // Support new multi-timeframe `rawGold10g`/`rawSilver1kg` schema
+  const hasRaw = history.some((pt) => Number(pt.rawGold10g) > 0 || Number(pt.rawSilver1kg) > 0);
+  if (hasRaw) {
+    const validPts = history.filter((pt) => Number(isSilver ? pt.rawSilver1kg : pt.rawGold10g) > 0);
+    if (!validPts.length) return [];
+    const latestBase = Number(
+      isSilver
+        ? validPts[validPts.length - 1].rawSilver1kg
+        : validPts[validPts.length - 1].rawGold10g
+    );
+    const defaultMultiplier = 1.18;
+    const anchorHb = curHb || Math.round(latestBase * defaultMultiplier);
+    const anchorSjg = curSjg || anchorHb;
+    const anchorIbja = curIbja || anchorHb;
+
+    return validPts.map((pt) => {
+      const baseVal = Number(isSilver ? pt.rawSilver1kg : pt.rawGold10g);
+      const ratio = latestBase > 0 ? baseVal / latestBase : 1;
+      return {
+        ts: pt.t,
+        HB: Math.round(anchorHb * ratio),
+        MOSUN: Math.round(anchorSjg * ratio),
+        IBJA: Math.round(anchorIbja * ratio),
+      };
+    });
+  }
+
+  // Fallback compatibility if legacy 30-day chart points arrive
+  return history
+    .map((pt) => {
+      let hbVal = 0;
+      let sjgVal = 0;
+      if (metal === 'gold995' || metal === 'gold995_rtgs') {
+        hbVal = Number(pt.g24_hb || pt.g24 || 0);
+        sjgVal = Number(pt.g24_mosun || pt.g24 || 0);
+      } else if (metal === 'gold916') {
+        hbVal = Number(pt.g22_hb || pt.g22 || 0);
+        sjgVal = Number(pt.g22_mosun || pt.g22 || 0);
+      } else {
+        hbVal = Number(pt.s10_hb || pt.s10 || 0) * 100;
+        sjgVal = Number(pt.s10_mosun || pt.s10 || 0) * 100;
+      }
+      return {
+        ts: pt.t || pt.label || pt.time,
+        HB: Math.round(hbVal),
+        MOSUN: Math.round(sjgVal),
+        IBJA: Math.round(Number(pt.ibja || curIbja || 0)),
+      };
+    })
+    .filter((p) => p.HB > 0 || p.MOSUN > 0);
 }

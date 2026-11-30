@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
-import { pricesApi } from '../services/api';
+import { RefreshCw, TrendingDown, TrendingUp } from 'lucide-react';
+import { calibrateHistorySeries, pricesApi } from '../services/api';
 import { LuxurySelect } from './ui/LuxurySelect';
 
 const RANGES = ['LIVE', '1D', '1W', '1M', '1Y'];
 const METALS = [
-  { value: 'gold995', label: 'Gold 995 (10g)', hint: '24K Bullion Benchmark' },
-  { value: 'gold916', label: '22K 916 (10g)', hint: 'BIS Hallmark Jewellery' },
-  { value: 'silverPeti', label: 'Silver Bank Peti (1KG)', hint: 'Fine Silver Bar' },
+  { value: 'gold995', label: 'Gold 995 Ready (10g)', hint: '3% GST Jodhpur • Cash Sujangarh' },
+  { value: 'gold995_rtgs', label: 'Gold 995 RTGS (10g)', hint: 'Sujangarh 99.50 RTGS vs Ready' },
+  { value: 'gold916', label: '22K 916 HUID (10g)', hint: 'BIS Hallmark Jewellery Standard' },
+  { value: 'silverPeti', label: 'Silver Bank Peti (1KG)', hint: 'Fine Silver 999 Bar' },
 ];
 
 function formatShortTime(iso, range) {
@@ -16,6 +17,16 @@ function formatShortTime(iso, range) {
   if (Number.isNaN(d.getTime())) return String(iso);
   if (range === 'LIVE' || range === '1D') {
     return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+  }
+  if (range === '1W') {
+    return d.toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+    });
+  }
+  if (range === '1Y') {
+    return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' });
   }
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
 }
@@ -29,6 +40,7 @@ export default function ChartsTab({
   const [range, setRange] = useState(initialRange);
   const [metal, setMetal] = useState('gold995');
   const [history, setHistory] = useState([]);
+  const [feedSource, setFeedSource] = useState('');
   const [loading, setLoading] = useState(false);
   const [hoverIdx, setHoverIdx] = useState(null);
   const svgRef = useRef(null);
@@ -46,8 +58,10 @@ export default function ChartsTab({
         ? res
         : [];
       setHistory(list);
+      setFeedSource(res?.source || '');
     } catch {
       setHistory([]);
+      setFeedSource('');
     } finally {
       setLoading(false);
     }
@@ -61,67 +75,55 @@ export default function ChartsTab({
 
   const series = useMemo(() => {
     if (range === 'LIVE') {
+      const hbKey = metal === 'gold995_rtgs' ? 'gold995' : metal;
+      const ibjaKey = metal === 'gold995_rtgs' ? 'gold995' : metal;
       const pts = liveBuffer.map((snap) => ({
+        ts: snap.timestamp,
         label: formatShortTime(snap.timestamp, 'LIVE'),
-        HB: Number(snap.HB?.items?.[metal]?.ask || snap.HB?.items?.[metal]?.bid || 0),
+        HB: Number(snap.HB?.items?.[hbKey]?.ask || snap.HB?.items?.[hbKey]?.bid || 0),
         MOSUN: Number(snap.MOSUN?.items?.[metal]?.ask || snap.MOSUN?.items?.[metal]?.bid || 0),
-        IBJA: Number(snap.IBJA?.items?.[metal]?.ask || snap.IBJA?.items?.[metal]?.bid || 0),
+        IBJA: Number(snap.IBJA?.items?.[ibjaKey]?.ask || snap.IBJA?.items?.[ibjaKey]?.bid || 0),
       }));
       if (pts.length >= 2) return pts;
       if (rates) {
         const cur = {
+          ts: rates.timestamp,
           label: formatShortTime(rates.timestamp, 'LIVE'),
-          HB: Number(rates.HB?.items?.[metal]?.ask || rates.HB?.items?.[metal]?.bid || 0),
+          HB: Number(rates.HB?.items?.[hbKey]?.ask || rates.HB?.items?.[hbKey]?.bid || 0),
           MOSUN: Number(rates.MOSUN?.items?.[metal]?.ask || rates.MOSUN?.items?.[metal]?.bid || 0),
-          IBJA: Number(rates.IBJA?.items?.[metal]?.ask || rates.IBJA?.items?.[metal]?.bid || 0),
+          IBJA: Number(rates.IBJA?.items?.[ibjaKey]?.ask || rates.IBJA?.items?.[ibjaKey]?.bid || 0),
         };
         return [cur, cur];
       }
       return [];
     }
 
-    const ibjaCurrent = Number(
-      rates?.IBJA?.items?.[metal]?.ask || rates?.IBJA?.items?.[metal]?.bid || 0
-    );
-
-    return history
-      .map((pt) => {
-        let hbVal = 0;
-        let mosunVal = 0;
-        if (metal === 'gold995') {
-          hbVal = Number(pt.g24_hb || pt.g24 || 0);
-          mosunVal = Number(pt.g24_mosun || pt.g24 || 0);
-        } else if (metal === 'gold916') {
-          hbVal = Number(pt.g22_hb || pt.g22 || 0);
-          mosunVal = Number(pt.g22_mosun || pt.g22 || 0);
-        } else {
-          hbVal = Number(pt.s10_hb || pt.s10 || 0) * 100;
-          mosunVal = Number(pt.s10_mosun || pt.s10 || 0) * 100;
-        }
-        return {
-          label: formatShortTime(pt.t || pt.label || pt.time, range),
-          HB: Math.round(hbVal),
-          MOSUN: Math.round(mosunVal),
-          IBJA: Math.round(Number(pt.ibja || ibjaCurrent || 0)),
-        };
-      })
-      .filter((p) => p.HB > 0 || p.MOSUN > 0);
+    return calibrateHistorySeries(history, rates, metal).map((pt) => ({
+      ...pt,
+      label: formatShortTime(pt.ts, range),
+    }));
   }, [range, liveBuffer, history, rates, metal]);
 
   const stats = useMemo(() => {
     const vals = series.flatMap((s) => [s.HB, s.MOSUN, s.IBJA]).filter((n) => n > 0);
-    if (!vals.length) return { minVal: 0, maxVal: 100, rawMin: 0, rawMax: 0, avg: 0 };
+    if (!vals.length) {
+      return { minVal: 0, maxVal: 100, rawMin: 0, rawMax: 0, avg: 0, diff: 0, pct: 0 };
+    }
     const rawMin = Math.min(...vals);
     const rawMax = Math.max(...vals);
     const avg = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
-    const pad = Math.max(40, (rawMax - rawMin) * 0.18);
-    return { minVal: rawMin - pad, maxVal: rawMax + pad, rawMin, rawMax, avg };
+    const pad = Math.max(40, (rawMax - rawMin) * 0.16);
+    const firstVal = series[0]?.HB || series[0]?.MOSUN || 0;
+    const lastVal = series[series.length - 1]?.HB || series[series.length - 1]?.MOSUN || 0;
+    const diff = firstVal > 0 && lastVal > 0 ? lastVal - firstVal : 0;
+    const pct = firstVal > 0 ? (diff / firstVal) * 100 : 0;
+    return { minVal: rawMin - pad, maxVal: rawMax + pad, rawMin, rawMax, avg, diff, pct };
   }, [series]);
 
   const W = 320;
   const H = 180;
 
-  const { hbPoints, mosunPoints } = useMemo(() => {
+  const { hbPoints, mosunPoints, ibjaPoints } = useMemo(() => {
     const mapKey = (key) =>
       series.map((pt, idx) => {
         const x = (idx / Math.max(1, series.length - 1)) * W;
@@ -132,6 +134,7 @@ export default function ChartsTab({
     return {
       hbPoints: mapKey('HB'),
       mosunPoints: mapKey('MOSUN'),
+      ibjaPoints: mapKey('IBJA'),
     };
   }, [series, stats]);
 
@@ -152,6 +155,10 @@ export default function ChartsTab({
   const activePoint = series[activeIndex] || {};
   const activeNode = hbPoints[activeIndex] || { x: W, y: H / 2 };
 
+  const startLabel = series[0]?.label || '';
+  const midLabel = series[Math.floor(series.length / 2)]?.label || '';
+  const endLabel = series[series.length - 1]?.label || '';
+
   const spot = rates?.spot || {};
   const intlParityGold10g =
     spot.xauUsd && spot.usdInr ? Math.round(((spot.xauUsd * spot.usdInr) / 31.1035) * 10) : null;
@@ -163,10 +170,30 @@ export default function ChartsTab({
         <div>
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
             <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-            Price Trends • Jodhpur
+            Price Trends • Jodhpur {range !== 'LIVE' ? `(${range})` : 'Live'}
           </div>
-          <div className="font-mono-price mt-1 text-3xl font-extrabold text-zinc-900 dark:text-[#E6CB94]">
-            ₹{Math.round(activePoint.HB || 0).toLocaleString('en-IN')}
+          <div className="mt-1 flex items-baseline gap-2.5">
+            <span className="font-mono-price text-3xl font-extrabold text-zinc-900 dark:text-[#E6CB94]">
+              ₹{Math.round(activePoint.HB || 0).toLocaleString('en-IN')}
+            </span>
+            {stats.diff !== 0 && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono-price text-[11px] font-bold ${
+                  stats.diff >= 0
+                    ? 'bg-emerald-500/15 text-emerald-400'
+                    : 'bg-rose-500/15 text-rose-400'
+                }`}
+              >
+                {stats.diff >= 0 ? (
+                  <TrendingUp className="h-3 w-3" />
+                ) : (
+                  <TrendingDown className="h-3 w-3" />
+                )}
+                {stats.diff >= 0 ? '+' : ''}
+                ₹{Math.round(Math.abs(stats.diff)).toLocaleString('en-IN')} ({stats.pct >= 0 ? '+' : ''}
+                {stats.pct.toFixed(1)}%)
+              </span>
+            )}
           </div>
           <div className="font-mono-price mt-1 flex items-center gap-2 text-[11px] text-zinc-500">
             <span>Sujangarh: ₹{Math.round(activePoint.MOSUN || 0).toLocaleString('en-IN')}</span>
@@ -197,13 +224,16 @@ export default function ChartsTab({
 
       {/* Interactive Chart Card */}
       <div className="rounded-3xl border border-zinc-200 dark:border-[#D4AF37]/20 bg-white dark:bg-[#15100B] p-4 shadow-sm">
-        <div className="mb-3 flex items-center justify-between">
-          <div className="flex items-center gap-3 text-[10px] font-bold">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 text-[10px] font-bold">
             <span className="flex items-center gap-1 text-[#9A7422] dark:text-[#E6CB94]">
               <span className="h-2 w-2 rounded-full bg-[#D4AF37]" /> Jodhpur
             </span>
             <span className="flex items-center gap-1 text-sky-600 dark:text-sky-300">
               <span className="h-2 w-2 rounded-full bg-sky-400" /> Sujangarh
+            </span>
+            <span className="flex items-center gap-1 text-violet-500 dark:text-violet-300">
+              <span className="h-2 w-2 rounded-full bg-violet-400" /> IBJA
             </span>
           </div>
           <div className="font-mono-price rounded-full bg-[#D4AF37] px-3 py-0.5 text-[10px] font-bold text-[#0B0907]">
@@ -217,6 +247,13 @@ export default function ChartsTab({
           onPointerDown={(e) => handlePointer(e.clientX)}
           onPointerLeave={() => setHoverIdx(null)}
         >
+          {/* Y-Axis Price Reference Grid Labels */}
+          <div className="pointer-events-none absolute inset-y-1 right-1 z-10 flex flex-col justify-between text-right font-mono-price text-[9px] font-semibold text-zinc-400/80">
+            <span>₹{stats.rawMax.toLocaleString('en-IN')}</span>
+            <span>₹{stats.avg.toLocaleString('en-IN')}</span>
+            <span>₹{stats.rawMin.toLocaleString('en-IN')}</span>
+          </div>
+
           <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="h-48 w-full overflow-visible">
             <defs>
               <linearGradient id="richGoldArea" x1="0" y1="0" x2="0" y2="1">
@@ -225,10 +262,41 @@ export default function ChartsTab({
               </linearGradient>
             </defs>
 
+            {/* Horizontal Dashed Price Gridlines */}
+            {[0.15, 0.5, 0.85].map((ratio) => (
+              <line
+                key={ratio}
+                x1="0"
+                y1={H * ratio}
+                x2={W}
+                y2={H * ratio}
+                stroke="#D4AF37"
+                strokeOpacity="0.14"
+                strokeDasharray="3 3"
+              />
+            ))}
+
             {hbPoints.length > 0 && (
               <polygon fill="url(#richGoldArea)" points={toArea(hbPoints)} />
             )}
 
+            <polyline
+              fill="none"
+              stroke="#A78BFA"
+              strokeWidth="1.2"
+              strokeDasharray="4 3"
+              strokeOpacity="0.7"
+              strokeLinejoin="round"
+              points={toPolyline(ibjaPoints)}
+            />
+            <polyline
+              fill="none"
+              stroke="#38BDF8"
+              strokeWidth="1.5"
+              strokeOpacity="0.8"
+              strokeLinejoin="round"
+              points={toPolyline(mosunPoints)}
+            />
             <polyline
               fill="none"
               stroke="#D4AF37"
@@ -236,23 +304,33 @@ export default function ChartsTab({
               strokeLinejoin="round"
               points={toPolyline(hbPoints)}
             />
-            <polyline
-              fill="none"
-              stroke="#38BDF8"
-              strokeWidth="1.5"
-              strokeOpacity="0.75"
-              strokeLinejoin="round"
-              points={toPolyline(mosunPoints)}
-            />
 
             {series.length > 0 && (
               <>
+                <line
+                  x1={activeNode.x}
+                  y1="0"
+                  x2={activeNode.x}
+                  y2={H}
+                  stroke="#E5C158"
+                  strokeOpacity="0.35"
+                  strokeDasharray="2 2"
+                />
                 <circle cx={activeNode.x} cy={activeNode.y} r="8" fill="#D4AF37" fillOpacity="0.28" />
                 <circle cx={activeNode.x} cy={activeNode.y} r="3.5" fill="#FFFFFF" stroke="#D4AF37" strokeWidth="2" />
               </>
             )}
           </svg>
         </div>
+
+        {/* X-Axis Span Labels */}
+        {series.length >= 2 && (
+          <div className="mt-1.5 flex items-center justify-between font-mono-price text-[9px] text-zinc-400">
+            <span>{startLabel}</span>
+            <span>{midLabel} ({series.length} pts)</span>
+            <span>{endLabel}</span>
+          </div>
+        )}
 
         {/* Dotted Track Timeframe Pills */}
         <div className="relative mt-4 flex items-center justify-between">
@@ -314,6 +392,7 @@ export default function ChartsTab({
             </div>
             <div className="text-[11px] text-zinc-500">
               XAU (${spot.xauUsd}) × USD/INR (₹{spot.usdInr})
+              {feedSource ? ` • ${feedSource}` : ''}
             </div>
           </div>
           <div className="font-mono-price text-base font-extrabold text-zinc-900 dark:text-zinc-100">

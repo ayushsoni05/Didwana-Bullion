@@ -9,6 +9,7 @@ import newsRoutes from './routes/news.js';
 import publicConfigRoutes from './routes/publicConfig.js';
 import adminRoutes from './routes/admin.js';
 import bookingsRoutes from './routes/bookings.js';
+import pricesRoutes from './routes/prices.js';
 
 const app = express();
 const PORT = Number(process.env.PORT || 5050);
@@ -66,6 +67,7 @@ app.use('/api/news', newsRoutes);
 app.use('/api/public', publicConfigRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/bookings', bookingsRoutes);
+app.use('/api/prices', pricesRoutes);
 
 initDb()
   .then(() => {

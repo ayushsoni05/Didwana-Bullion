@@ -322,6 +322,9 @@ export const adminApi = {
       body: JSON.stringify(payload),
     }, AUTH_BASE_URL);
   },
+  async evaluateAlerts() {
+    return request('/api/admin/alerts/evaluate', { method: 'POST' }, AUTH_BASE_URL);
+  },
 };
 
 export const bookingsApi = {

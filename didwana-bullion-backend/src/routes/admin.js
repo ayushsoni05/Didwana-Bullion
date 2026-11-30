@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { DEFAULT_SITE_CONFIG, logAudit, pool } from '../db/pool.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
+import { runAlertEvaluationCycle } from '../services/alertWorker.js';
 
 const router = Router();
 
@@ -20,7 +21,11 @@ router.get('/overview', async (_req, res) => {
           (SELECT COUNT(*)::int FROM user_sessions WHERE revoked_at IS NULL AND expires_at > NOW()) AS active_sessions,
           (SELECT COUNT(*)::int FROM price_alerts WHERE is_active = TRUE) AS active_alerts,
           (SELECT COUNT(*)::int FROM news_posts WHERE is_published = TRUE) AS published_news,
-          (SELECT COUNT(*)::int FROM trade_bookings WHERE status = 'PENDING') AS pending_bookings
+          (SELECT COUNT(*)::int FROM trade_bookings WHERE status = 'PENDING') AS pending_bookings,
+          (SELECT COALESCE(SUM(qty_grams), 0)::numeric(12,2) FROM trade_bookings WHERE status IN ('PENDING', 'CONFIRMED')) AS exposure_grams,
+          (SELECT COALESCE(SUM(total_inr), 0)::numeric(14,0) FROM trade_bookings WHERE status = 'SETTLED') AS settled_volume_inr,
+          (SELECT COALESCE(SUM(margin_inr), 0)::numeric(14,0) FROM trade_bookings WHERE status IN ('CONFIRMED', 'SETTLED')) AS collected_margin_inr,
+          (SELECT COUNT(*)::int FROM trade_bookings WHERE created_at >= CURRENT_DATE) AS bookings_today
       `),
       pool.query(`
         SELECT COALESCE(last_city, 'Unknown') AS city,
@@ -144,7 +149,7 @@ router.get('/users/:id', async (req, res) => {
       return res.status(404).json({ error: 'User not found.' });
     }
 
-    const [locationsRes, sessionsRes, alertsRes, webhooksRes, logsRes, noticesRes] =
+    const [locationsRes, sessionsRes, alertsRes, webhooksRes, logsRes, noticesRes, bookingsRes] =
       await Promise.all([
         pool.query(
           'SELECT * FROM user_locations WHERE user_id = $1 ORDER BY created_at DESC LIMIT 25',
@@ -170,6 +175,10 @@ router.get('/users/:id', async (req, res) => {
           'SELECT * FROM admin_notices WHERE user_id = $1 ORDER BY created_at DESC LIMIT 15',
           [req.params.id]
         ),
+        pool.query(
+          'SELECT * FROM trade_bookings WHERE user_id = $1 ORDER BY created_at DESC LIMIT 25',
+          [req.params.id]
+        ),
       ]);
 
     return res.json({
@@ -180,6 +189,7 @@ router.get('/users/:id', async (req, res) => {
       webhooks: webhooksRes.rows,
       auditLogs: logsRes.rows,
       notices: noticesRes.rows,
+      bookings: bookingsRes.rows,
     });
   } catch (err) {
     console.error('Admin user dossier error:', err.message);
@@ -456,6 +466,21 @@ router.get('/alerts', async (_req, res) => {
     return res.json({ alerts: result.rows });
   } catch {
     return res.status(500).json({ error: 'Unable to load user price alerts.' });
+  }
+});
+
+router.post('/alerts/evaluate', async (req, res) => {
+  try {
+    const outcome = await runAlertEvaluationCycle();
+    await logAudit(
+      req.user.sub,
+      'ADMIN_ALERTS_EVALUATE',
+      req.ip,
+      `Checked ${outcome.checked} active alerts, triggered ${outcome.triggered}`
+    );
+    return res.json(outcome);
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Unable to run alert evaluation.' });
   }
 });
 

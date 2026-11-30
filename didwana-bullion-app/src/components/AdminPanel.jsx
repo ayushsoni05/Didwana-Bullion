@@ -20,6 +20,8 @@ import {
   Bell,
   ChevronRight,
   Receipt,
+  Phone,
+  MessageCircle,
 } from 'lucide-react';
 import { adminApi } from '../services/api';
 import { LuxurySelect } from './ui/LuxurySelect';
@@ -75,6 +77,9 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
   const [allAlerts, setAllAlerts] = useState([]);
   const [adminBookings, setAdminBookings] = useState([]);
   const [bookingNotes, setBookingNotes] = useState({});
+  const [bookingStatusFilter, setBookingStatusFilter] = useState('ALL');
+  const [bookingSearch, setBookingSearch] = useState('');
+  const [evaluatingAlerts, setEvaluatingAlerts] = useState(false);
   const [nowRefMs, setNowRefMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -267,6 +272,97 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
     }
   };
 
+  const handleEvaluateAlerts = async () => {
+    setEvaluatingAlerts(true);
+    setErrMsg('');
+    setStatusMsg('');
+    try {
+      const res = await adminApi.evaluateAlerts();
+      setStatusMsg(
+        `Alert sweep finished: checked ${res?.checked ?? 0} active rules, triggered ${res?.triggered ?? 0} alert(s).`
+      );
+      await loadSectionData('audit');
+    } catch (e) {
+      setErrMsg(e.message || 'Could not trigger alert evaluation.');
+    } finally {
+      setEvaluatingAlerts(false);
+    }
+  };
+
+  const filteredBookings = adminBookings.filter((b) => {
+    if (bookingStatusFilter !== 'ALL' && b.status !== bookingStatusFilter) {
+      return false;
+    }
+    const q = bookingSearch.trim().toLowerCase();
+    if (!q) return true;
+    const haystack = [
+      b.booking_ref,
+      b.user_name,
+      b.user_phone,
+      b.metal_name,
+      b.utr_ref,
+      b.side,
+      b.settlement_mode,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(q);
+  });
+
+  const handleExportBookingsCsv = () => {
+    try {
+      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const headers = [
+        'Booking Ref',
+        'Side',
+        'Customer Name',
+        'Phone',
+        'Metal',
+        'Qty (g)',
+        'Locked Rate (INR)',
+        'Total Value (INR)',
+        'Margin (INR)',
+        'Settlement Mode',
+        'UTR Ref',
+        'Status',
+        'Admin Note',
+        'Created At',
+      ];
+      const rows = filteredBookings.map((b) =>
+        [
+          b.booking_ref,
+          b.side || 'BUY',
+          b.user_name,
+          b.user_phone,
+          b.metal_name,
+          b.qty_grams,
+          b.locked_rate_inr,
+          b.total_inr,
+          b.margin_inr,
+          b.settlement_mode,
+          b.utr_ref,
+          b.status,
+          b.admin_note,
+          b.created_at,
+        ]
+          .map(esc)
+          .join(',')
+      );
+      const csv = [headers.map(esc).join(','), ...rows].join('\r\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `didwana-bullion-bookings-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatusMsg(`Exported ${filteredBookings.length} booking slip(s) to CSV.`);
+    } catch (e) {
+      setErrMsg(e.message || 'Could not export bookings CSV.');
+    }
+  };
+
   const st = overview.stats || {};
 
   return (
@@ -354,6 +450,52 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
                 </div>
               </div>
             ))}
+          </div>
+
+          {/* Trading Desk Exposure & Financial Volume */}
+          <div className="rounded-3xl border border-[#D4AF37]/30 bg-gradient-to-br from-[#1C140C] to-[#120D08] p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#E6CB94]">
+                Trading Desk Exposure &amp; Volume
+              </span>
+              <span className="text-[10px] text-zinc-400">Live Desk Ledger</span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {[
+                {
+                  label: 'Open Exposure',
+                  val: `${Number(st.exposure_grams || 0).toFixed(2)} g`,
+                  tone: 'text-amber-300',
+                },
+                {
+                  label: 'Settled Volume',
+                  val: `₹${Math.round(Number(st.settled_volume_inr || 0)).toLocaleString('en-IN')}`,
+                  tone: 'text-emerald-400',
+                },
+                {
+                  label: 'Token Margin',
+                  val: `₹${Math.round(Number(st.collected_margin_inr || 0)).toLocaleString('en-IN')}`,
+                  tone: 'text-[#E6CB94]',
+                },
+                {
+                  label: 'Deals Today',
+                  val: st.bookings_today ?? 0,
+                  tone: 'text-sky-400',
+                },
+              ].map((card) => (
+                <div
+                  key={card.label}
+                  className="rounded-2xl border border-white/10 bg-[#0B0907]/85 p-3"
+                >
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                    {card.label}
+                  </div>
+                  <div className={`font-mono-price mt-1 text-lg font-extrabold ${card.tone}`}>
+                    {card.val}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -875,6 +1017,74 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
                   className="w-full rounded-xl border border-white/10 bg-zinc-50 dark:bg-[#0B0907] px-3 py-2 text-xs"
                 />
               </div>
+              <div>
+                <label className="mb-1 block text-[11px] text-zinc-400">Market Status Badge</label>
+                <input
+                  type="text"
+                  value={configDraft.marketStatusText || ''}
+                  onChange={(e) =>
+                    setConfigDraft({ ...configDraft, marketStatusText: e.target.value })
+                  }
+                  placeholder="LIVE BULLION DESK"
+                  className="w-full rounded-xl border border-white/10 bg-zinc-50 dark:bg-[#0B0907] px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] text-zinc-400">Showroom Address</label>
+                <input
+                  type="text"
+                  value={configDraft.showroomAddress || ''}
+                  onChange={(e) =>
+                    setConfigDraft({ ...configDraft, showroomAddress: e.target.value })
+                  }
+                  placeholder="Station Road, Didwana, Rajasthan"
+                  className="w-full rounded-xl border border-white/10 bg-zinc-50 dark:bg-[#0B0907] px-3 py-2 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="border-t border-white/10 pt-3 space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#E6CB94]">
+                Android APK Release &amp; Force-Update Control
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-[11px] text-zinc-400">Latest App Version</label>
+                  <input
+                    type="text"
+                    value={configDraft.latestApkVersion || ''}
+                    onChange={(e) =>
+                      setConfigDraft({ ...configDraft, latestApkVersion: e.target.value })
+                    }
+                    placeholder="17.0.0"
+                    className="font-mono-price w-full rounded-xl border border-white/10 bg-zinc-50 dark:bg-[#0B0907] px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-zinc-400">Minimum Supported Version</label>
+                  <input
+                    type="text"
+                    value={configDraft.minApkVersion || ''}
+                    onChange={(e) =>
+                      setConfigDraft({ ...configDraft, minApkVersion: e.target.value })
+                    }
+                    placeholder="1.0.0"
+                    className="font-mono-price w-full rounded-xl border border-white/10 bg-zinc-50 dark:bg-[#0B0907] px-3 py-2 text-xs"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-[11px] text-zinc-400">APK / Release Download URL</label>
+                  <input
+                    type="text"
+                    value={configDraft.latestApkUrl || ''}
+                    onChange={(e) =>
+                      setConfigDraft({ ...configDraft, latestApkUrl: e.target.value })
+                    }
+                    placeholder="https://github.com/ayushsoni05/Didwana-Bullion/releases/latest"
+                    className="w-full rounded-xl border border-white/10 bg-zinc-50 dark:bg-[#0B0907] px-3 py-2 text-xs"
+                  />
+                </div>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
@@ -998,23 +1208,84 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
       {/* 2. TRADE DESK BOOKINGS QUEUE */}
       {section === 'bookings' && (
         <div className="rounded-3xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#15100B] p-4 space-y-3 text-xs">
-          <div className="flex items-center justify-between">
-            <h3 className="font-bold text-[#9A7422] dark:text-[#E6CB94]">
-              Incoming Rate-Lock Deals ({adminBookings.length})
-            </h3>
-            <span className="text-[10px] text-zinc-400">Live Customer Slips</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-bold text-[#9A7422] dark:text-[#E6CB94]">
+                Incoming Rate-Lock Deals ({filteredBookings.length}
+                {bookingStatusFilter !== 'ALL' || bookingSearch.trim()
+                  ? ` / ${adminBookings.length}`
+                  : ''}
+                )
+              </h3>
+              <span className="text-[10px] text-zinc-400">Live Customer Slips &amp; UTR Settlement</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleExportBookingsCsv}
+              disabled={filteredBookings.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3 py-1.5 text-[11px] font-bold text-[#9A7422] dark:text-[#E6CB94] disabled:opacity-40"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export CSV
+            </button>
           </div>
-          {adminBookings.length === 0 ? (
-            <p className="py-6 text-center text-zinc-400">No deal requests yet.</p>
+
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-400" />
+            <input
+              type="text"
+              value={bookingSearch}
+              onChange={(e) => setBookingSearch(e.target.value)}
+              placeholder="Search booking ref, customer name, phone, metal, or UTR..."
+              className="w-full rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-[#0B0907] pl-8 pr-3 py-2 text-xs text-zinc-900 dark:text-zinc-100"
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {['ALL', 'PENDING', 'CONFIRMED', 'SETTLED', 'CANCELLED'].map((stTab) => {
+              const count =
+                stTab === 'ALL'
+                  ? adminBookings.length
+                  : adminBookings.filter((item) => item.status === stTab).length;
+              const active = bookingStatusFilter === stTab;
+              return (
+                <button
+                  key={stTab}
+                  type="button"
+                  onClick={() => setBookingStatusFilter(stTab)}
+                  className={`rounded-full px-3 py-1 text-[10px] font-bold transition ${
+                    active
+                      ? 'bg-[#D4AF37] text-[#0B0907]'
+                      : 'border border-zinc-200 dark:border-white/10 bg-zinc-100 dark:bg-[#0B0907] text-zinc-600 dark:text-zinc-300'
+                  }`}
+                >
+                  {stTab} ({count})
+                </button>
+              );
+            })}
+          </div>
+
+          {filteredBookings.length === 0 ? (
+            <p className="py-6 text-center text-zinc-400">
+              {adminBookings.length === 0 ? 'No deal requests yet.' : 'No deals match the current filter.'}
+            </p>
           ) : (
             <div className="space-y-2.5">
-              {adminBookings.map((b) => (
+              {filteredBookings.map((b) => {
+                const expMs = b.expires_at ? new Date(b.expires_at).getTime() : null;
+                const remMin = expMs ? Math.ceil((expMs - nowRefMs) / 60000) : null;
+                const cleanDigits = String(b.user_phone || '').replace(/\D/g, '');
+                const waDigits = cleanDigits.length === 10 ? `91${cleanDigits}` : cleanDigits;
+                const waMsg = encodeURIComponent(
+                  `Namaste ${b.user_name || ''}, regarding your Didwana Bullion rate-lock slip ${b.booking_ref} (${b.metal_name} ${b.qty_grams}g).`
+                );
+                return (
                 <div
                   key={b.id}
                   className="rounded-2xl border border-white/10 bg-zinc-50 dark:bg-[#0B0907] p-3.5 space-y-2"
                 >
-                  <div className="flex items-center justify-between">
-                    <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
                       <span className="font-mono-price font-bold text-[#E5C158]">{b.booking_ref}</span>
                       <span className="ml-1.5 rounded bg-white/10 px-1.5 py-0.5 text-[9px] font-bold text-white">
                         {b.side || 'BUY'}
@@ -1024,9 +1295,24 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
                       </span>
                       <span className="ml-1 text-zinc-400">({b.user_phone})</span>
                     </div>
-                    <span className="rounded-full bg-[#D4AF37]/15 px-2 py-0.5 text-[10px] font-bold text-[#E5C158]">
-                      {b.status}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {remMin !== null && (b.status === 'PENDING' || b.status === 'CONFIRMED') && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${
+                            remMin <= 0
+                              ? 'bg-rose-500/15 text-rose-400'
+                              : remMin <= 10
+                              ? 'bg-amber-500/15 text-amber-300'
+                              : 'bg-white/10 text-zinc-300'
+                          }`}
+                        >
+                          {remMin <= 0 ? 'Hold Expired' : `Hold ${remMin}m`}
+                        </span>
+                      )}
+                      <span className="rounded-full bg-[#D4AF37]/15 px-2 py-0.5 text-[10px] font-bold text-[#E5C158]">
+                        {b.status}
+                      </span>
+                    </div>
                   </div>
                   <div className="flex justify-between text-zinc-300">
                     <span>
@@ -1049,6 +1335,28 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
                       </span>
                     )}
                   </div>
+                  {b.user_phone && (
+                    <div className="flex flex-wrap gap-1.5">
+                      <a
+                        href={`tel:${b.user_phone}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2.5 py-1 text-[10px] font-bold text-sky-400"
+                      >
+                        <Phone className="h-3 w-3" />
+                        Call Buyer
+                      </a>
+                      {waDigits && (
+                        <a
+                          href={`https://wa.me/${waDigits}?text=${waMsg}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-bold text-emerald-400"
+                        >
+                          <MessageCircle className="h-3 w-3" />
+                          WhatsApp Buyer
+                        </a>
+                      )}
+                    </div>
+                  )}
                   <input
                     type="text"
                     value={bookingNotes[b.id] ?? b.admin_note ?? ''}
@@ -1073,7 +1381,8 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
                     ))}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -1083,9 +1392,20 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
       {section === 'audit' && (
         <div className="space-y-4">
           <div className="rounded-3xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#15100B] p-4 space-y-2.5">
-            <h3 className="text-xs font-bold text-[#9A7422] dark:text-[#E6CB94]">
-              Active User Price Alerts ({allAlerts.length})
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-[#9A7422] dark:text-[#E6CB94]">
+                Active User Price Alerts ({allAlerts.length})
+              </h3>
+              <button
+                type="button"
+                onClick={handleEvaluateAlerts}
+                disabled={evaluatingAlerts}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/15 px-3 py-1.5 text-[10px] font-bold text-[#9A7422] dark:text-[#E6CB94] disabled:opacity-50"
+              >
+                <Bell className={`h-3 w-3 ${evaluatingAlerts ? 'animate-pulse' : ''}`} />
+                {evaluatingAlerts ? 'Evaluating...' : 'Run Alert Check Now'}
+              </button>
+            </div>
             <div className="max-h-60 overflow-y-auto space-y-1.5 text-[11px]">
               {allAlerts.map((al) => (
                 <div

@@ -51,7 +51,7 @@ export const DEFAULT_SITE_CONFIG = {
   bankIfsc: '',
   bankUpiId: '',
   minApkVersion: '8.0.0',
-  latestApkVersion: '16.0.0',
+  latestApkVersion: '17.0.0',
   latestApkUrl: 'https://github.com/ayushsoni05/Didwana-Bullion/releases/latest',
 };
 

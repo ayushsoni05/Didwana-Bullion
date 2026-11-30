@@ -12,6 +12,9 @@ import {
   Crown,
   Save,
   Navigation,
+  Phone,
+  MessageCircle,
+  Receipt,
 } from 'lucide-react';
 import { adminApi } from '../../services/api';
 import { BottomSheetModal } from '../ui/BottomSheetModal';
@@ -156,6 +159,32 @@ export function UserDossierModal({ userId, onClose, onUpdated }) {
                   <div className="font-mono-price font-semibold text-[#9A7422] dark:text-[#D4AF37]">
                     {u.phone}
                   </div>
+                  {u.phone && (() => {
+                    const digits = String(u.phone).replace(/\D/g, '');
+                    const waDigits = digits.length === 10 ? `91${digits}` : digits;
+                    return (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        <a
+                          href={`tel:${u.phone}`}
+                          className="inline-flex items-center gap-1 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-400 hover:bg-sky-500/20"
+                        >
+                          <Phone className="h-3 w-3" />
+                          Call
+                        </a>
+                        {waDigits && (
+                          <a
+                            href={`https://wa.me/${waDigits}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400 hover:bg-emerald-500/20"
+                          >
+                            <MessageCircle className="h-3 w-3" />
+                            WhatsApp
+                          </a>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
                 <div className="flex flex-col items-end gap-1">
                   <span
@@ -433,6 +462,74 @@ export function UserDossierModal({ userId, onClose, onUpdated }) {
                 Send Direct Notice
               </button>
             </form>
+
+            {/* Customer Rate-Lock History & Settled Volume */}
+            {Array.isArray(dossier?.bookings) && (
+              <div className="rounded-2xl border border-[#D4AF37]/25 bg-zinc-50 dark:bg-[#0B0907] p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#9A7422] dark:text-[#E6CB94]">
+                    <Receipt className="h-3.5 w-3.5" />
+                    Rate-Lock Trade History ({dossier.bookings.length})
+                  </div>
+                  <div className="font-mono-price text-[10px] font-bold text-emerald-400">
+                    Settled: ₹
+                    {Math.round(
+                      dossier.bookings
+                        .filter((b) => b.status === 'SETTLED')
+                        .reduce((acc, b) => acc + Number(b.total_inr || 0), 0)
+                    ).toLocaleString('en-IN')}
+                  </div>
+                </div>
+
+                {dossier.bookings.length === 0 ? (
+                  <p className="text-[11px] text-zinc-500">No rate-lock deals placed yet.</p>
+                ) : (
+                  <div className="max-h-44 overflow-y-auto space-y-1.5 text-[11px]">
+                    {dossier.bookings.map((b) => (
+                      <div
+                        key={b.id}
+                        className="rounded-xl border border-white/10 bg-white dark:bg-[#15100B] px-2.5 py-2 space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="truncate">
+                            <span className="font-mono-price font-bold text-[#E5C158]">
+                              {b.booking_ref}
+                            </span>
+                            <span className="ml-1.5 rounded bg-white/10 px-1.5 py-0.5 text-[9px] font-bold text-zinc-200">
+                              {b.side || 'BUY'}
+                            </span>
+                            <span className="ml-1.5 text-zinc-400">
+                              {b.metal_name} • {b.qty_grams}g
+                            </span>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold ${
+                              b.status === 'SETTLED'
+                                ? 'bg-emerald-500/15 text-emerald-400'
+                                : b.status === 'CONFIRMED'
+                                ? 'bg-sky-500/15 text-sky-400'
+                                : b.status === 'CANCELLED'
+                                ? 'bg-rose-500/15 text-rose-400'
+                                : 'bg-amber-500/15 text-amber-400'
+                            }`}
+                          >
+                            {b.status}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-zinc-400">
+                          <span>
+                            {b.utr_ref ? `UTR: ${b.utr_ref}` : b.settlement_mode || 'Counter'}
+                          </span>
+                          <span className="font-mono-price font-bold text-zinc-900 dark:text-zinc-100">
+                            ₹{Math.round(Number(b.total_inr || 0)).toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Recent Audit Logs */}
             {dossier?.auditLogs?.length > 0 && (

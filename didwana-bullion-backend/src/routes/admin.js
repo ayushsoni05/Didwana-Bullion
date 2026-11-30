@@ -492,13 +492,27 @@ router.patch('/bookings/:id', async (req, res) => {
     if (!result.rows.length) {
       return res.status(404).json({ error: 'Booking not found.' });
     }
-    await logAudit(
-      req.user.sub,
-      'TRADE_BOOKING_STATUS',
-      req.ip,
-      `${result.rows[0].booking_ref} -> ${nextStatus}`
-    );
-    return res.json({ booking: result.rows[0] });
+    const row = result.rows[0];
+    await Promise.all([
+      logAudit(
+        req.user.sub,
+        'TRADE_BOOKING_STATUS',
+        req.ip,
+        `${row.booking_ref} -> ${nextStatus}`
+      ),
+      pool.query(
+        `INSERT INTO admin_notices (user_id, title, message, severity, created_by)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [
+          row.user_id,
+          `Rate Lock ${row.booking_ref}: ${nextStatus}`,
+          `${row.side || 'BUY'} ${row.metal_name} (${row.qty_grams}g) @ ₹${Math.round(Number(row.locked_rate || 0)).toLocaleString('en-IN')}${adminNote ? ` • Note: ${String(adminNote).slice(0, 180)}` : ''}`,
+          nextStatus === 'CANCELLED' ? 'INFO' : 'GOLD',
+          req.user.sub,
+        ]
+      ),
+    ]);
+    return res.json({ booking: row });
   } catch {
     return res.status(500).json({ error: 'Unable to update booking status.' });
   }

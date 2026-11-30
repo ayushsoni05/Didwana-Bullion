@@ -603,7 +603,23 @@ export default function LiveRatesTab({
         <div className="rounded-xl border border-[#3D2E1A] bg-[#15100B] p-3">
           <div className="flex items-center justify-between text-[10px] font-bold text-[#E5C158]">
             <span>● {t(lang, 'goldCurrent')}</span>
-            <span className="text-[9px] text-zinc-400">RTGS</span>
+            {onOpenBooking ? (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenBooking({
+                    terminal: currentTerm === 'COMPARE' ? 'HB' : currentTerm,
+                    metalKey: rates?.[currentTerm]?.items?.gold995_rtgs ? 'gold995_rtgs' : 'gold995',
+                  })
+                }
+                className="inline-flex items-center gap-0.5 rounded bg-[#D4AF37]/20 px-1.5 py-0.5 text-[9px] font-bold text-[#E5C158]"
+              >
+                <Lock className="h-2.5 w-2.5" />
+                Lock Gold
+              </button>
+            ) : (
+              <span className="text-[9px] text-zinc-400">RTGS</span>
+            )}
           </div>
           <div className="mt-2 grid grid-cols-2 gap-2 text-center">
             <div className="rounded-lg bg-[#0B0907] py-1.5">

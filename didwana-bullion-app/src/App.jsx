@@ -811,6 +811,10 @@ export default function App() {
         rates={rates}
         preset={bookingPreset}
         siteConfig={siteConfig}
+        onOpenBankDetails={() => {
+          setShowBooking(false);
+          setShowBankDetails(true);
+        }}
       />
 
       <VaultModal

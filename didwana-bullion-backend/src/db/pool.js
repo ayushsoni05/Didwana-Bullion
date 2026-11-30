@@ -40,13 +40,18 @@ export const DEFAULT_SITE_CONFIG = {
   enableCalculator: true,
   enableAlerts: true,
   enableBookings: true,
+  minLockGrams: 5,
+  maxLockGrams: 5000,
+  lockMarginPercent: 5,
+  lockQuoteSeconds: 45,
+  lockWindowMinutes: 15,
   bankAccountName: 'New Monika Jewellers',
   bankBranch: 'Station Road, Didwana',
   bankAccountNumber: '',
   bankIfsc: '',
   bankUpiId: '',
   minApkVersion: '8.0.0',
-  latestApkVersion: '14.0.0',
+  latestApkVersion: '15.0.0',
   latestApkUrl: 'https://github.com/ayushsoni05/Didwana-Bullion/releases/latest',
 };
 
@@ -244,6 +249,11 @@ export async function initDb() {
       qty_grams NUMERIC(12, 3) NOT NULL,
       locked_rate NUMERIC(12, 2) NOT NULL,
       total_inr NUMERIC(14, 2) NOT NULL,
+      side VARCHAR(10) NOT NULL DEFAULT 'BUY',
+      margin_percent NUMERIC(5, 2) NOT NULL DEFAULT 5,
+      margin_inr NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      utr_ref VARCHAR(64),
+      expires_at TIMESTAMPTZ,
       settlement_mode VARCHAR(30) NOT NULL DEFAULT 'RTGS',
       notes TEXT,
       status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'CONFIRMED', 'SETTLED', 'CANCELLED')),
@@ -251,6 +261,12 @@ export async function initDb() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE trade_bookings ADD COLUMN IF NOT EXISTS side VARCHAR(10) NOT NULL DEFAULT 'BUY';
+    ALTER TABLE trade_bookings ADD COLUMN IF NOT EXISTS margin_percent NUMERIC(5, 2) NOT NULL DEFAULT 5;
+    ALTER TABLE trade_bookings ADD COLUMN IF NOT EXISTS margin_inr NUMERIC(14, 2) NOT NULL DEFAULT 0;
+    ALTER TABLE trade_bookings ADD COLUMN IF NOT EXISTS utr_ref VARCHAR(64);
+    ALTER TABLE trade_bookings ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
 
     CREATE INDEX IF NOT EXISTS idx_bookings_user ON trade_bookings (user_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_bookings_status ON trade_bookings (status, created_at DESC);

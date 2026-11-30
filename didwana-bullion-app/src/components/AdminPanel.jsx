@@ -74,6 +74,7 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
   const [auditLogs, setAuditLogs] = useState([]);
   const [allAlerts, setAllAlerts] = useState([]);
   const [adminBookings, setAdminBookings] = useState([]);
+  const [bookingNotes, setBookingNotes] = useState({});
 
   useEffect(() => {
     if (siteConfig) setConfigDraft(siteConfig);
@@ -229,6 +230,11 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
         mosunGoldOffset: Number(configDraft.mosunGoldOffset || 0),
         mosunSilverOffset: Number(configDraft.mosunSilverOffset || 0),
         ibjaGoldOffset: Number(configDraft.ibjaGoldOffset || 0),
+        minLockGrams: Number(configDraft.minLockGrams || 5),
+        maxLockGrams: Number(configDraft.maxLockGrams || 5000),
+        lockMarginPercent: Number(configDraft.lockMarginPercent ?? 5),
+        lockQuoteSeconds: Number(configDraft.lockQuoteSeconds || 45),
+        lockWindowMinutes: Number(configDraft.lockWindowMinutes || 15),
       };
       const res = await adminApi.updateSiteConfig(payload);
       if (res?.config) {
@@ -243,10 +249,11 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
 
   const handleUpdateBooking = async (bookingId, status) => {
     try {
-      const res = await adminApi.updateBooking(bookingId, { status });
+      const adminNote = String(bookingNotes[bookingId] || '').trim();
+      const res = await adminApi.updateBooking(bookingId, { status, adminNote });
       if (res?.booking) {
         setAdminBookings((prev) => prev.map((b) => (b.id === bookingId ? { ...b, ...res.booking } : b)));
-        setStatusMsg(`Booking ${res.booking.booking_ref} updated to ${status}.`);
+        setStatusMsg(`Booking ${res.booking.booking_ref} updated to ${status} & customer notified.`);
       }
     } catch (e) {
       setErrMsg(e.message || 'Could not update booking.');
@@ -945,6 +952,31 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
               </div>
             </div>
 
+            <div className="border-t border-white/10 pt-3 space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#E6CB94]">
+                Gold Rate-Lock Desk Rules
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+                {[
+                  { key: 'minLockGrams', label: 'Min Qty (g)' },
+                  { key: 'maxLockGrams', label: 'Max Qty (g)' },
+                  { key: 'lockMarginPercent', label: 'Token Margin (%)' },
+                  { key: 'lockQuoteSeconds', label: 'Quote Freeze (sec)' },
+                  { key: 'lockWindowMinutes', label: 'Hold Window (min)' },
+                ].map((rule) => (
+                  <div key={rule.key}>
+                    <label className="mb-1 block text-zinc-400">{rule.label}</label>
+                    <input
+                      type="number"
+                      value={configDraft[rule.key] ?? ''}
+                      onChange={(e) => setConfigDraft({ ...configDraft, [rule.key]: e.target.value })}
+                      className="font-mono-price w-full rounded-xl border border-white/10 bg-zinc-50 dark:bg-[#0B0907] px-2.5 py-2 text-xs"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
             <button
               type="submit"
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E6CB94] to-[#C9A452] py-3 text-xs font-bold text-[#0B0907]"
@@ -977,6 +1009,9 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
                   <div className="flex items-center justify-between">
                     <div>
                       <span className="font-mono-price font-bold text-[#E5C158]">{b.booking_ref}</span>
+                      <span className="ml-1.5 rounded bg-white/10 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                        {b.side || 'BUY'}
+                      </span>
                       <span className="ml-2 font-bold text-zinc-900 dark:text-white">
                         {b.user_name}
                       </span>
@@ -994,6 +1029,26 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
                       ₹{Math.round(Number(b.total_inr || 0)).toLocaleString('en-IN')}
                     </span>
                   </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-zinc-400">
+                    <span>
+                      Margin ({b.margin_percent ?? 5}%):{' '}
+                      <strong className="font-mono-price text-[#E5C158]">
+                        ₹{Math.round(Number(b.margin_inr || 0)).toLocaleString('en-IN')}
+                      </strong>
+                    </span>
+                    {b.utr_ref && (
+                      <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-mono-price font-bold text-emerald-300">
+                        UTR: {b.utr_ref}
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={bookingNotes[b.id] ?? b.admin_note ?? ''}
+                    onChange={(e) => setBookingNotes({ ...bookingNotes, [b.id]: e.target.value })}
+                    placeholder="Admin confirmation note / delivery timing"
+                    className="w-full rounded-lg border border-white/10 bg-[#15100B] px-2.5 py-1.5 text-[11px] text-white"
+                  />
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     {['CONFIRMED', 'SETTLED', 'CANCELLED'].map((stKey) => (
                       <button

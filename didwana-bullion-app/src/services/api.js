@@ -326,6 +326,33 @@ export const adminApi = {
 
 export const bookingsApi = {
   async list() {
+    const localList = localLedgerStorage.getBookings();
+    const unsynced = localList.filter((b) => String(b.id).startsWith('local-') && b.status === 'PENDING');
+    for (const draft of unsynced) {
+      try {
+        await request(
+          '/api/bookings',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              terminal: draft.terminal,
+              metalKey: draft.metal_key,
+              metalName: draft.metal_name,
+              qtyGrams: draft.qty_grams,
+              lockedRate: draft.locked_rate,
+              totalInr: draft.total_inr,
+              side: draft.side || 'BUY',
+              settlementMode: draft.settlement_mode || 'RTGS',
+              notes: draft.notes || '',
+            }),
+          },
+          AUTH_BASE_URL
+        );
+      } catch {
+        break;
+      }
+    }
+
     try {
       const res = await request('/api/bookings', { method: 'GET' }, AUTH_BASE_URL);
       if (Array.isArray(res?.bookings)) {
@@ -333,11 +360,11 @@ export const bookingsApi = {
         return res;
       }
     } catch {
-      // Fallback gracefully to locally cached slips if backend route is unavailable
+      // Fallback gracefully to locally cached slips
     }
     return { bookings: localLedgerStorage.getBookings() };
   },
-  async create(payload) {
+  async create(payload, siteConfig) {
     try {
       const res = await request('/api/bookings', {
         method: 'POST',
@@ -348,9 +375,14 @@ export const bookingsApi = {
         localLedgerStorage.saveBookings(merged);
         return res;
       }
-    } catch {
-      // Create deterministic offline slip so trader can share immediately on WhatsApp
+    } catch (err) {
+      if (err?.status === 400 || err?.status === 403) {
+        throw err;
+      }
+      // Fall through to local offline slip on transient network/cold-start errors
     }
+    const marginPct = Number(siteConfig?.lockMarginPercent ?? 5);
+    const holdMins = Math.max(2, Number(siteConfig?.lockWindowMinutes || 15));
     const localSlip = {
       id: `local-${Date.now()}`,
       booking_ref: `DB-${Math.floor(100000 + Math.random() * 900000)}`,
@@ -360,6 +392,10 @@ export const bookingsApi = {
       qty_grams: payload.qtyGrams,
       locked_rate: payload.lockedRate,
       total_inr: payload.totalInr,
+      side: payload.side || 'BUY',
+      margin_percent: marginPct,
+      margin_inr: Math.round(Number(payload.totalInr || 0) * (marginPct / 100)),
+      expires_at: new Date(Date.now() + holdMins * 60 * 1000).toISOString(),
       settlement_mode: payload.settlementMode || 'RTGS',
       notes: payload.notes || '',
       status: 'PENDING',
@@ -367,6 +403,47 @@ export const bookingsApi = {
     };
     localLedgerStorage.saveBookings([localSlip, ...localLedgerStorage.getBookings()]);
     return { booking: localSlip };
+  },
+  async submitUtr(id, utrRef) {
+    const cleanUtr = String(utrRef || '').trim();
+    if (!String(id).startsWith('local-')) {
+      const res = await request(
+        `/api/bookings/${encodeURIComponent(id)}/utr`,
+        { method: 'PATCH', body: JSON.stringify({ utrRef: cleanUtr }) },
+        AUTH_BASE_URL
+      );
+      if (res?.booking) {
+        localLedgerStorage.saveBookings(
+          localLedgerStorage.getBookings().map((b) => (b.id === id ? res.booking : b))
+        );
+        return res;
+      }
+    }
+    const updated = localLedgerStorage.getBookings().map((b) =>
+      b.id === id ? { ...b, utr_ref: cleanUtr } : b
+    );
+    localLedgerStorage.saveBookings(updated);
+    return { booking: updated.find((b) => b.id === id) };
+  },
+  async cancel(id) {
+    if (!String(id).startsWith('local-')) {
+      const res = await request(
+        `/api/bookings/${encodeURIComponent(id)}/cancel`,
+        { method: 'PATCH' },
+        AUTH_BASE_URL
+      );
+      if (res?.booking) {
+        localLedgerStorage.saveBookings(
+          localLedgerStorage.getBookings().map((b) => (b.id === id ? res.booking : b))
+        );
+        return res;
+      }
+    }
+    const updated = localLedgerStorage.getBookings().map((b) =>
+      b.id === id ? { ...b, status: 'CANCELLED' } : b
+    );
+    localLedgerStorage.saveBookings(updated);
+    return { booking: updated.find((b) => b.id === id) };
   },
 };
 

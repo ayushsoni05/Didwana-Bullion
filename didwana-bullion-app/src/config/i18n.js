@@ -5,6 +5,15 @@ export const TRANSLATIONS = {
     tabNews: 'News',
     tabMenu: 'Menu',
     tabAdmin: 'Admin',
+    termHB: 'JODHPUR',
+    termMOSUN: 'SUJANGARH',
+    termIBJA: 'IBJA',
+    termCOMPARE: 'COMPARE',
+    catBullion: 'BULLION',
+    catJewellery: 'JEWELLERY HUID',
+    catCoins: 'COINS',
+    pinnedRates: '★ Pinned Watchlist',
+    cachedWarn: 'Cached Rate • Syncing',
     goldCurrent: 'GOLD CURRENT',
     silverCurrent: 'SILVER CURRENT',
     products: 'PRODUCTS',
@@ -25,6 +34,15 @@ export const TRANSLATIONS = {
     tabNews: 'समाचार',
     tabMenu: 'मेनू',
     tabAdmin: 'एडमिन',
+    termHB: 'जोधपुर',
+    termMOSUN: 'सुजानगढ़',
+    termIBJA: 'IBJA',
+    termCOMPARE: 'तुलना',
+    catBullion: 'बुलियन',
+    catJewellery: 'ज्वैलरी HUID',
+    catCoins: 'सिक्के',
+    pinnedRates: '★ पसंदीदा भाव',
+    cachedWarn: 'पुराना भाव • सिंक जारी',
     goldCurrent: 'सोना चालू भाव',
     silverCurrent: 'चांदी चालू भाव',
     products: 'उत्पाद',
@@ -40,6 +58,14 @@ export const TRANSLATIONS = {
     parityTitle: 'COMEX इम्पोर्ट पैरिटी व मंडी अंतर',
   },
 };
+
+export const MARKET_TRIGGERS = [
+  { id: 'fomc', title: 'US FOMC Rate Decision', tag: 'COMEX Volatility' },
+  { id: 'cpi', title: 'US CPI Inflation Print', tag: 'USD / Gold Mover' },
+  { id: 'rbi', title: 'RBI MPC Policy Meet', tag: 'USD-INR & MCX' },
+  { id: 'pushya', title: 'Pushya Nakshatra', tag: 'Showroom Demand' },
+  { id: 'akshaya', title: 'Akshaya / Dhanteras', tag: 'Peak Gold Muhurat' },
+];
 
 export function t(lang, key) {
   const dict = TRANSLATIONS[lang === 'hi' ? 'hi' : 'en'] || TRANSLATIONS.en;

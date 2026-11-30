@@ -9,6 +9,7 @@ const KEYS = {
   COOKIE_PREFS: 'db_cookie_prefs',
   FUNC_PREFS: 'db_functional_prefs',
   LAST_RATES: 'db_last_rates',
+  LAST_NEWS: 'db_last_news',
   LOCAL_BOOKINGS: 'db_local_bookings',
   LOCAL_HOLDINGS: 'db_local_holdings',
 };
@@ -206,3 +207,27 @@ export const localLedgerStorage = {
     safeSet(localStorage, KEYS.LOCAL_HOLDINGS, JSON.stringify((list || []).slice(0, 100)));
   },
 };
+
+export const newsCache = {
+  getNews() {
+    try {
+      return JSON.parse(safeGet(localStorage, KEYS.LAST_NEWS) || '[]');
+    } catch {
+      return [];
+    }
+  },
+  saveNews(rows) {
+    if (!Array.isArray(rows)) return;
+    safeSet(localStorage, KEYS.LAST_NEWS, JSON.stringify(rows.slice(0, 80)));
+  },
+};
+
+export function compareSemver(a, b) {
+  const pa = String(a || '0.0.0').replace(/^v/i, '').split('.').map(Number);
+  const pb = String(b || '0.0.0').replace(/^v/i, '').split('.').map(Number);
+  for (let i = 0; i < 3; i += 1) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}

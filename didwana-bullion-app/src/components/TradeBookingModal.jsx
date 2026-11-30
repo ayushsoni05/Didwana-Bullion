@@ -74,25 +74,28 @@ export function TradeBookingModal({ open, onClose, rates, preset, siteConfig, on
   };
 
   useEffect(() => {
-    if (!open) return;
-    const nextTerm = preset?.terminal
-      ? preset.terminal === 'COMPARE'
-        ? 'HB'
-        : preset.terminal
-      : 'HB';
-    const nextMetal = preset?.metalKey || 'gold995';
-    setTerminal(nextTerm);
-    setMetalKey(nextMetal);
-    if (nextMetal.includes('rtgs')) setSettlementMode('RTGS');
-    setCreatedSlip(null);
-    setErrMsg('');
-    const list = rates?.[nextTerm]?.list || [];
-    const prod = list.find((p) => p.key === nextMetal) || list[0];
-    captureLiveQuote(prod, preset?.customAsk);
-    bookingsApi
-      .list()
-      .then((res) => setBookings(res.bookings || []))
-      .catch(() => {});
+    if (!open) return undefined;
+    const t = setTimeout(() => {
+      const nextTerm = preset?.terminal
+        ? preset.terminal === 'COMPARE'
+          ? 'HB'
+          : preset.terminal
+        : 'HB';
+      const nextMetal = preset?.metalKey || 'gold995';
+      setTerminal(nextTerm);
+      setMetalKey(nextMetal);
+      if (nextMetal.includes('rtgs')) setSettlementMode('RTGS');
+      setCreatedSlip(null);
+      setErrMsg('');
+      const list = rates?.[nextTerm]?.list || [];
+      const prod = list.find((p) => p.key === nextMetal) || list[0];
+      captureLiveQuote(prod, preset?.customAsk);
+      bookingsApi
+        .list()
+        .then((res) => setBookings(res.bookings || []))
+        .catch(() => {});
+    }, 0);
+    return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, preset]);
 

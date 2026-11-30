@@ -51,8 +51,6 @@ export function VaultModal({ open, onClose, rates, privacyMask = false, onToggle
   }, [rates]);
 
   const portfolio = useMemo(() => {
-    let totalCost = 0;
-    let totalCurrent = 0;
     const rows = holdings.map((h) => {
       const qty = Number(h.qty_grams || 0);
       const bRate = Number(h.buy_rate || 0);
@@ -61,10 +59,10 @@ export function VaultModal({ open, onClose, rates, privacyMask = false, onToggle
       const costVal = (bRate / divisor) * qty;
       const curVal = curRate ? (curRate / divisor) * qty : costVal;
       const pnl = curVal - costVal;
-      totalCost += costVal;
-      totalCurrent += curVal;
       return { ...h, costVal, curVal, pnl };
     });
+    const totalCost = rows.reduce((sum, r) => sum + r.costVal, 0);
+    const totalCurrent = rows.reduce((sum, r) => sum + r.curVal, 0);
     const netPnl = totalCurrent - totalCost;
     const pct = totalCost > 0 ? (netPnl / totalCost) * 100 : 0;
     return { rows, totalCost, totalCurrent, netPnl, pct };

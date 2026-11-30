@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Share } from '@capacitor/share';
 import {
   Search,
@@ -9,9 +9,12 @@ import {
   RefreshCw,
   Crown,
   Newspaper,
+  CalendarClock,
 } from 'lucide-react';
 import { APP_INFO } from '../config/constants';
+import { MARKET_TRIGGERS } from '../config/i18n';
 import { newsApi } from '../services/api';
+import { newsCache } from '../services/storage';
 import { BottomSheetModal } from './ui/BottomSheetModal';
 
 const CATEGORIES = [
@@ -32,32 +35,41 @@ export default function NewsTab({
   onOpenAdminNews,
   siteConfig,
 }) {
-  const [articles, setArticles] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [articles, setArticles] = useState(() => newsCache.getNews());
+  const [loading, setLoading] = useState(() => newsCache.getNews().length === 0);
   const [category, setCategory] = useState('ALL');
   const [search, setSearch] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [selected, setSelected] = useState(null);
+  const onNewsLoadedRef = useRef(onNewsLoaded);
 
-  const loadNews = async () => {
+  useEffect(() => {
+    onNewsLoadedRef.current = onNewsLoaded;
+  }, [onNewsLoaded]);
+
+  const loadNews = useCallback(async () => {
     setLoading(true);
     try {
       const res = await newsApi.list({ limit: 80 });
       const rows = res?.news || [];
       setArticles(rows);
-      onNewsLoaded?.(rows);
+      newsCache.saveNews(rows);
+      onNewsLoadedRef.current?.(rows);
     } catch {
-      // Offline cache fallback
+      const cached = newsCache.getNews();
+      if (cached.length) setArticles(cached);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadNews();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const id = setTimeout(() => {
+      loadNews();
+    }, 0);
+    return () => clearTimeout(id);
+  }, [loadNews]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -129,6 +141,22 @@ export default function NewsTab({
             CMS
           </button>
         )}
+      </div>
+
+      {/* Compact Macro & Muhurat Triggers Strip */}
+      <div className="flex gap-2 overflow-x-auto pb-0.5 no-scrollbar">
+        {MARKET_TRIGGERS.map((ev) => (
+          <div
+            key={ev.id}
+            className="shrink-0 rounded-xl border border-[#3D2E1A] bg-[#15100B] px-3 py-1.5"
+          >
+            <div className="flex items-center gap-1 text-[9px] font-bold uppercase text-[#E5C158]">
+              <CalendarClock className="h-2.5 w-2.5" />
+              {ev.tag}
+            </div>
+            <div className="text-[11px] font-bold text-white">{ev.title}</div>
+          </div>
+        ))}
       </div>
 
       {/* Crisp White Date & Search Filter Bar */}

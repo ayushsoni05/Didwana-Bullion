@@ -75,12 +75,16 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
   const [allAlerts, setAllAlerts] = useState([]);
   const [adminBookings, setAdminBookings] = useState([]);
   const [bookingNotes, setBookingNotes] = useState({});
+  const [nowRefMs, setNowRefMs] = useState(() => Date.now());
 
   useEffect(() => {
-    if (siteConfig) setConfigDraft(siteConfig);
+    if (!siteConfig) return undefined;
+    const t = setTimeout(() => setConfigDraft(siteConfig), 0);
+    return () => clearTimeout(t);
   }, [siteConfig]);
 
   const loadSectionData = async (target = section) => {
+    setNowRefMs(Date.now());
     setLoading(true);
     setErrMsg('');
     try {
@@ -119,7 +123,10 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
   };
 
   useEffect(() => {
-    loadSectionData(section);
+    const t = setTimeout(() => {
+      loadSectionData(section);
+    }, 0);
+    return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [section]);
 
@@ -475,7 +482,7 @@ export default function AdminPanel({ siteConfig, onSiteConfigSaved, onNewsChange
           <div className="space-y-2.5">
             {users.map((u) => {
               const online =
-                u.last_seen_at && Date.now() - new Date(u.last_seen_at).getTime() < 15 * 60 * 1000;
+                u.last_seen_at && nowRefMs - new Date(u.last_seen_at).getTime() < 15 * 60 * 1000;
               return (
                 <button
                   key={u.id}

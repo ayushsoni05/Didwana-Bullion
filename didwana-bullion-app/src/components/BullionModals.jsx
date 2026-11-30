@@ -46,11 +46,14 @@ export function CalculatorModal({ open, onClose, rates, preset, onBookDeal, site
   const [oldTunchPct, setOldTunchPct] = useState('91.6');
 
   useEffect(() => {
-    if (preset?.terminal) setTerminal(preset.terminal === 'COMPARE' ? 'HB' : preset.terminal);
-    if (preset?.metalKey) setMetalKey(preset.metalKey);
+    const t = setTimeout(() => {
+      if (preset?.terminal) setTerminal(preset.terminal === 'COMPARE' ? 'HB' : preset.terminal);
+      if (preset?.metalKey) setMetalKey(preset.metalKey);
+    }, 0);
+    return () => clearTimeout(t);
   }, [preset]);
 
-  const termList = rates?.[terminal]?.list || [];
+  const termList = useMemo(() => rates?.[terminal]?.list || [], [rates, terminal]);
   const selectedProd = useMemo(
     () => termList.find((p) => p.key === metalKey) || termList[0] || { name: 'Gold 995', unit: '10g' },
     [termList, metalKey]
@@ -448,9 +451,12 @@ export function PriceAlertsModal({
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
-    if (preset?.terminal) setTerminal(preset.terminal === 'COMPARE' ? 'HB' : preset.terminal);
-    if (preset?.metalKey) setMetalKey(preset.metalKey);
-    if (preset?.currentAsk) setTargetAsk(String(Math.round(preset.currentAsk)));
+    const t = setTimeout(() => {
+      if (preset?.terminal) setTerminal(preset.terminal === 'COMPARE' ? 'HB' : preset.terminal);
+      if (preset?.metalKey) setMetalKey(preset.metalKey);
+      if (preset?.currentAsk) setTargetAsk(String(Math.round(preset.currentAsk)));
+    }, 0);
+    return () => clearTimeout(t);
   }, [preset]);
 
   useEffect(() => {
@@ -639,13 +645,14 @@ export function BankDetailsModal({ open, onClose, siteConfig }) {
 
   useEffect(() => {
     if (!open || !upiId) {
-      setUpiQrUrl('');
-      return;
+      const t = setTimeout(() => setUpiQrUrl(''), 0);
+      return () => clearTimeout(t);
     }
     const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(accountName)}&cu=INR`;
     QRCode.toDataURL(upiUri, { width: 220, margin: 1, color: { dark: '#090909', light: '#F5F0E6' } })
       .then(setUpiQrUrl)
       .catch(() => setUpiQrUrl(''));
+    return undefined;
   }, [open, upiId, accountName]);
 
   const copyText = async (key, val) => {

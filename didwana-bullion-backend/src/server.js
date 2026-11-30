@@ -10,6 +10,7 @@ import publicConfigRoutes from './routes/publicConfig.js';
 import adminRoutes from './routes/admin.js';
 import bookingsRoutes from './routes/bookings.js';
 import pricesRoutes from './routes/prices.js';
+import { startAlertWorker } from './services/alertWorker.js';
 
 const app = express();
 const PORT = Number(process.env.PORT || 5050);
@@ -71,6 +72,7 @@ app.use('/api/prices', pricesRoutes);
 
 initDb()
   .then(() => {
+    startAlertWorker(60000);
     app.listen(PORT, () => {
       console.log(`Didwana Bullion PostgreSQL Backend v9 running on port ${PORT}`);
     });

@@ -51,9 +51,12 @@ export function UserDossierModal({ userId, onClose, onUpdated }) {
   };
 
   useEffect(() => {
-    setShowMapPreview(false);
-    setMsg('');
-    if (userId) loadDossier();
+    const t = setTimeout(() => {
+      setShowMapPreview(false);
+      setMsg('');
+      if (userId) loadDossier();
+    }, 0);
+    return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 

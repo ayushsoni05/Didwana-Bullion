@@ -66,7 +66,7 @@ export default function LiveRatesTab({
   const [subView, setSubView] = useState('BULLION'); // 'BULLION' | 'JEWELLERY' | 'COINS'
   const currentTerm = activeTerminal === 'ALL' ? 'HB' : activeTerminal;
 
-  const rawList = rates?.[currentTerm]?.list || [];
+  const rawList = useMemo(() => rates?.[currentTerm]?.list || [], [rates, currentTerm]);
   const filteredList = useMemo(() => {
     if (subView === 'JEWELLERY') {
       return rawList.filter((i) =>
@@ -153,6 +153,31 @@ export default function LiveRatesTab({
   ];
 
   const timers = getMarketTimers();
+  const lastUpdatedLabel = rates?.timestamp
+    ? new Date(rates.timestamp).toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      })
+    : '--';
+  const pinnedItems = useMemo(() => {
+    return (watchlist || [])
+      .map((wk) => {
+        const [termId, key] = String(wk).split(':');
+        const item = rates?.[termId]?.items?.[key];
+        if (!item) return null;
+        const val = scalePrice(item.ask || item.bid, item.unit, unit);
+        return {
+          watchKey: wk,
+          termId,
+          termShort: termId === 'MOSUN' ? 'SJG' : termId === 'IBJA' ? 'IBJA' : 'JDR',
+          item,
+          val,
+        };
+      })
+      .filter(Boolean)
+      .slice(0, 4);
+  }, [watchlist, rates, unit]);
   const contactPhone = siteConfig?.contactPhone || APP_INFO.contactPhone;
   const whatsappNumber = String(
     siteConfig?.whatsappNumber || APP_INFO.whatsappPhone || '919351214851'
@@ -222,8 +247,8 @@ export default function LiveRatesTab({
         </div>
       </div>
 
-      {/* Live RTGS Cutoff & MCX Session Strip */}
-      <div className="flex items-center justify-between gap-2 rounded-xl border border-[#3D2E1A] bg-[#0F0C08] px-3 py-1.5 text-[10px]">
+      {/* Live RTGS Cutoff & MCX Session Strip + Tick Timestamp */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#3D2E1A] bg-[#0F0C08] px-3 py-1.5 text-[10px]">
         <span className="flex items-center gap-1.5 text-zinc-300">
           <Clock3 className="h-3 w-3 text-[#D4AF37]" />
           <strong className="text-[#E5C158]">RTGS:</strong> {timers.rtgsText}
@@ -231,12 +256,47 @@ export default function LiveRatesTab({
         <span className="text-zinc-400 font-mono-price">
           <strong className="text-emerald-400">MCX:</strong> {timers.mcxText}
         </span>
+        <span
+          className={`w-full flex items-center justify-between border-t border-white/5 pt-1 text-[9px] font-mono-price ${
+            streamStatus === 'LIVE' ? 'text-zinc-400' : 'text-amber-400 font-bold'
+          }`}
+        >
+          <span>{streamStatus === 'LIVE' ? '● Stream Synced' : `⚠ ${t(lang, 'cachedWarn')}`}</span>
+          <span>Last Tick: {lastUpdatedLabel}</span>
+        </span>
       </div>
+
+      {/* Starred Watchlist Quick Strip */}
+      {pinnedItems.length > 0 && (
+        <div className="space-y-1">
+          <div className="px-1 text-[9px] font-bold uppercase tracking-wider text-[#E5C158]">
+            {t(lang, 'pinnedRates')}
+          </div>
+          <div className="flex gap-2 overflow-x-auto pb-0.5 no-scrollbar">
+            {pinnedItems.map((p) => (
+              <button
+                key={p.watchKey}
+                type="button"
+                onClick={() => onSelectTerminal(p.termId)}
+                className="shrink-0 rounded-xl border border-[#D4AF37]/30 bg-[#15100B] px-3 py-1.5 text-left"
+              >
+                <div className="text-[9px] font-bold text-zinc-400">
+                  {p.termShort} • {p.item.name}
+                </div>
+                <div className="font-mono-price text-xs font-extrabold text-[#E5C158]">
+                  ₹{formatNum(p.val)}
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 3. Terminal Switcher (Jodhpur / Sujangarh / IBJA / Compare) */}
       <div className="grid grid-cols-4 gap-1 rounded-xl border border-[#3D2E1A] bg-[#15100B] p-1">
         {TERMINAL_TABS.map((tab) => {
           const active = currentTerm === tab.id;
+          const localizedLabel = t(lang, `term${tab.id}`);
           return (
             <button
               key={tab.id}
@@ -254,7 +314,7 @@ export default function LiveRatesTab({
                 />
               )}
               {tab.id === 'COMPARE' && <Columns3 className="h-3 w-3" />}
-              <span className="truncate px-0.5">{tab.label}</span>
+              <span className="truncate px-0.5">{localizedLabel || tab.label}</span>
             </button>
           );
         })}
@@ -264,9 +324,9 @@ export default function LiveRatesTab({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1 rounded-xl border border-[#3D2E1A] bg-[#15100B] p-1">
           {[
-            { id: 'BULLION', label: 'BULLION' },
-            { id: 'JEWELLERY', label: 'JEWELLERY HUID' },
-            { id: 'COINS', label: 'COINS' },
+            { id: 'BULLION', label: t(lang, 'catBullion') },
+            { id: 'JEWELLERY', label: t(lang, 'catJewellery') },
+            { id: 'COINS', label: t(lang, 'catCoins') },
           ].map((v) => (
             <button
               key={v.id}

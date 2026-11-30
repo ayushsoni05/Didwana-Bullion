@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Crown, Megaphone, Moon, Phone, Share2, ShieldAlert, Sun } from 'lucide-react';
+import { Bell, Crown, Download, Megaphone, Moon, Phone, Share2, ShieldAlert, Sun } from 'lucide-react';
 import { App as CapApp } from '@capacitor/app';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { Share } from '@capacitor/share';
@@ -10,12 +10,13 @@ import {
   alertsApi,
   applySiteRateOffsets,
   authApi,
+  bookingsApi,
   newsApi,
   normalizeBullionPayload,
   pricesApi,
   siteConfigApi,
 } from './services/api';
-import { authStorage, consentStorage, ratesCache } from './services/storage';
+import { authStorage, compareSemver, consentStorage, ratesCache } from './services/storage';
 import { playTickSound } from './services/sound';
 import { captureAndSyncTelemetry } from './services/telemetry';
 import SplashGate, { GoldCrest } from './components/SplashGate';
@@ -73,8 +74,10 @@ export default function App() {
 
   useEffect(() => {
     if (activeTab === 'admin' && !isAdmin) {
-      setActiveTab('rates');
+      const t = setTimeout(() => setActiveTab('rates'), 0);
+      return () => clearTimeout(t);
     }
+    return undefined;
   }, [activeTab, isAdmin]);
 
   const [cookiePrefs, setCookiePrefs] = useState(() => consentStorage.getCookiePrefs());
@@ -89,6 +92,8 @@ export default function App() {
   const [showBankDetails, setShowBankDetails] = useState(false);
   const [alertPreset, setAlertPreset] = useState(null);
   const [alerts, setAlerts] = useState([]);
+  const [pendingBookingsCount, setPendingBookingsCount] = useState(0);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
   const [triggeredBanner, setTriggeredBanner] = useState(null);
   const triggeredAlertsRef = useRef(new Set());
 
@@ -367,15 +372,26 @@ export default function App() {
 
   useEffect(() => {
     if (!isAuthenticated) return undefined;
-    captureAndSyncTelemetry({ requestPermission: true });
-    refreshUnreadNews();
-    authApi
-      .getNotices()
-      .then((res) => {
-        const unread = (res?.notices || []).find((n) => !n.is_read);
-        if (unread) setActiveNotice(unread);
-      })
-      .catch(() => {});
+    const initTimer = setTimeout(() => {
+      captureAndSyncTelemetry({ requestPermission: true });
+      refreshUnreadNews();
+      authApi
+        .getNotices()
+        .then((res) => {
+          const unread = (res?.notices || []).find((n) => !n.is_read);
+          if (unread) setActiveNotice(unread);
+        })
+        .catch(() => {});
+      bookingsApi
+        .list()
+        .then((res) => {
+          const activeCount = (res?.bookings || []).filter(
+            (b) => b.status === 'PENDING' || b.status === 'CONFIRMED'
+          ).length;
+          setPendingBookingsCount(activeCount);
+        })
+        .catch(() => {});
+    }, 0);
 
     let resumeListener = null;
     CapApp.addListener('appStateChange', ({ isActive }) => {
@@ -390,7 +406,10 @@ export default function App() {
       })
       .catch(() => {});
 
-    return () => resumeListener?.remove?.();
+    return () => {
+      clearTimeout(initTimer);
+      resumeListener?.remove?.();
+    };
   }, [isAuthenticated, refreshSiteConfig, refreshUnreadNews]);
 
   // Create high-priority Android notification channel on startup
@@ -587,6 +606,49 @@ export default function App() {
             </div>
           )}
 
+          {/* APK Update Available Banner */}
+          {siteConfig?.latestApkVersion &&
+            compareSemver(siteConfig.latestApkVersion, APP_INFO.appVersion) > 0 &&
+            !updateDismissed && (
+              <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-950/30 px-3.5 py-2 text-xs text-emerald-200 shadow-sm">
+                <a
+                  href={siteConfig.latestApkUrl || 'https://github.com/ayushsoni05/Didwana-Bullion/releases/latest'}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex flex-1 items-center gap-2 font-semibold"
+                >
+                  <Download className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <span>
+                    New Update Ready: <strong>v{siteConfig.latestApkVersion}</strong> — Tap to Download
+                  </span>
+                </a>
+                {(!siteConfig.minApkVersion ||
+                  compareSemver(siteConfig.minApkVersion, APP_INFO.appVersion) <= 0) && (
+                  <button
+                    type="button"
+                    onClick={() => setUpdateDismissed(true)}
+                    className="text-zinc-400 hover:text-white"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            )}
+
+          {pendingBookingsCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setBookingPreset(null);
+                setShowBooking(true);
+              }}
+              className="mb-3 flex w-full items-center justify-between rounded-xl border border-[#D4AF37]/30 bg-[#15100B] px-3.5 py-1.5 text-[11px] font-semibold text-[#E5C158]"
+            >
+              <span>Active Rate-Lock Slips ({pendingBookingsCount})</span>
+              <span className="underline">View &amp; Submit UTR →</span>
+            </button>
+          )}
+
           {/* Direct / Broadcast Admin Notice Pop-up */}
           {activeNotice && (
             <div className="mb-3 flex items-start justify-between gap-2 rounded-2xl border border-amber-400/50 bg-[#141926] px-3.5 py-2.5 text-xs text-zinc-100 shadow-lg">
@@ -616,7 +678,27 @@ export default function App() {
             </div>
           )}
 
-          {siteConfig?.maintenanceMode && !isAdmin ? (
+          {siteConfig?.minApkVersion &&
+          compareSemver(siteConfig.minApkVersion, APP_INFO.appVersion) > 0 &&
+          !isAdmin ? (
+            <div className="rounded-3xl border border-[#D4AF37]/40 bg-[#15100B] p-8 text-center space-y-3 shadow-lg">
+              <Download className="mx-auto h-10 w-10 text-[#E5C158]" />
+              <h2 className="font-serif-luxury text-lg font-bold text-[#E6CB94]">
+                App Update Required
+              </h2>
+              <p className="text-xs text-zinc-400">
+                Please install Didwana Bullion v{siteConfig.latestApkVersion || siteConfig.minApkVersion} for continued live streaming.
+              </p>
+              <a
+                href={siteConfig.latestApkUrl || 'https://github.com/ayushsoni05/Didwana-Bullion/releases/latest'}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-[#E5C158] to-[#C69749] px-5 py-2.5 text-xs font-bold text-[#0B0907]"
+              >
+                Download Latest APK →
+              </a>
+            </div>
+          ) : siteConfig?.maintenanceMode && !isAdmin ? (
             <div className="rounded-3xl border border-rose-500/35 bg-white dark:bg-[#10141F] p-8 text-center space-y-3 shadow-lg">
               <ShieldAlert className="mx-auto h-10 w-10 text-amber-400" />
               <h2 className="font-serif-luxury text-lg font-bold text-[#E6CB94]">
@@ -669,6 +751,7 @@ export default function App() {
                     rates={rates}
                     liveBuffer={liveBuffer}
                     initialRange={prefs.chartRange}
+                    unit={prefs.unit || '10g'}
                     onRangeChange={(chartRange) => handleUpdatePrefs({ chartRange })}
                   />
                 </Suspense>

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, TrendingDown, TrendingUp } from 'lucide-react';
 import { calibrateHistorySeries, pricesApi } from '../services/api';
 import { LuxurySelect } from './ui/LuxurySelect';
@@ -10,6 +10,16 @@ const METALS = [
   { value: 'gold916', label: '22K 916 HUID (10g)', hint: 'BIS Hallmark Jewellery Standard' },
   { value: 'silverPeti', label: 'Silver Bank Peti (1KG)', hint: 'Fine Silver 999 Bar' },
 ];
+
+function scaleChartPrice(val, isSilver, unit) {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  if (unit === '10g') return Math.round(n);
+  const perGram = isSilver ? n / 1000 : n / 10;
+  if (unit === '1g') return Math.round(perGram);
+  if (unit === 'tola') return Math.round(perGram * 11.664);
+  return Math.round(n);
+}
 
 function formatShortTime(iso, range) {
   if (!iso) return '';
@@ -36,6 +46,7 @@ export default function ChartsTab({
   liveBuffer = [],
   initialRange = 'LIVE',
   onRangeChange,
+  unit = '10g',
 }) {
   const [range, setRange] = useState(initialRange);
   const [metal, setMetal] = useState('gold995');
@@ -45,8 +56,21 @@ export default function ChartsTab({
   const [hoverIdx, setHoverIdx] = useState(null);
   const svgRef = useRef(null);
 
-  const loadHistory = async (r) => {
+  const loadHistory = useCallback(async (r, forceRefresh = false) => {
     if (r === 'LIVE') return;
+    const cacheKey = `db_chart_cache_${r}`;
+    if (!forceRefresh) {
+      try {
+        const cached = JSON.parse(sessionStorage.getItem(cacheKey) || 'null');
+        if (cached?.chart?.length && Date.now() - cached.savedAt < 180000) {
+          setHistory(cached.chart);
+          setFeedSource(cached.source || '');
+          return;
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
     setLoading(true);
     try {
       const res = await pricesApi.getHistory(r);
@@ -59,39 +83,47 @@ export default function ChartsTab({
         : [];
       setHistory(list);
       setFeedSource(res?.source || '');
+      try {
+        sessionStorage.setItem(cacheKey, JSON.stringify({ chart: list, source: res?.source || '', savedAt: Date.now() }));
+      } catch {
+        // Ignore quota errors
+      }
     } catch {
       setHistory([]);
       setFeedSource('');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    if (range !== 'LIVE') {
-      loadHistory(range);
-    }
-  }, [range]);
+    if (range === 'LIVE') return undefined;
+    const id = setTimeout(() => {
+      loadHistory(range, false);
+    }, 0);
+    return () => clearTimeout(id);
+  }, [range, loadHistory]);
 
   const series = useMemo(() => {
+    const isSilver = metal === 'silverPeti';
     if (range === 'LIVE') {
       const hbKey = metal === 'gold995_rtgs' ? 'gold995' : metal;
       const ibjaKey = metal === 'gold995_rtgs' ? 'gold995' : metal;
       const pts = liveBuffer.map((snap) => ({
         ts: snap.timestamp,
         label: formatShortTime(snap.timestamp, 'LIVE'),
-        HB: Number(snap.HB?.items?.[hbKey]?.ask || snap.HB?.items?.[hbKey]?.bid || 0),
-        MOSUN: Number(snap.MOSUN?.items?.[metal]?.ask || snap.MOSUN?.items?.[metal]?.bid || 0),
-        IBJA: Number(snap.IBJA?.items?.[ibjaKey]?.ask || snap.IBJA?.items?.[ibjaKey]?.bid || 0),
+        HB: scaleChartPrice(snap.HB?.items?.[hbKey]?.ask || snap.HB?.items?.[hbKey]?.bid || 0, isSilver, unit),
+        MOSUN: scaleChartPrice(snap.MOSUN?.items?.[metal]?.ask || snap.MOSUN?.items?.[metal]?.bid || 0, isSilver, unit),
+        IBJA: scaleChartPrice(snap.IBJA?.items?.[ibjaKey]?.ask || snap.IBJA?.items?.[ibjaKey]?.bid || 0, isSilver, unit),
       }));
       if (pts.length >= 2) return pts;
       if (rates) {
         const cur = {
           ts: rates.timestamp,
           label: formatShortTime(rates.timestamp, 'LIVE'),
-          HB: Number(rates.HB?.items?.[hbKey]?.ask || rates.HB?.items?.[hbKey]?.bid || 0),
-          MOSUN: Number(rates.MOSUN?.items?.[metal]?.ask || rates.MOSUN?.items?.[metal]?.bid || 0),
-          IBJA: Number(rates.IBJA?.items?.[ibjaKey]?.ask || rates.IBJA?.items?.[ibjaKey]?.bid || 0),
+          HB: scaleChartPrice(rates.HB?.items?.[hbKey]?.ask || rates.HB?.items?.[hbKey]?.bid || 0, isSilver, unit),
+          MOSUN: scaleChartPrice(rates.MOSUN?.items?.[metal]?.ask || rates.MOSUN?.items?.[metal]?.bid || 0, isSilver, unit),
+          IBJA: scaleChartPrice(rates.IBJA?.items?.[ibjaKey]?.ask || rates.IBJA?.items?.[ibjaKey]?.bid || 0, isSilver, unit),
         };
         return [cur, cur];
       }
@@ -99,10 +131,13 @@ export default function ChartsTab({
     }
 
     return calibrateHistorySeries(history, rates, metal).map((pt) => ({
-      ...pt,
+      ts: pt.ts,
       label: formatShortTime(pt.ts, range),
+      HB: scaleChartPrice(pt.HB, isSilver, unit),
+      MOSUN: scaleChartPrice(pt.MOSUN, isSilver, unit),
+      IBJA: scaleChartPrice(pt.IBJA, isSilver, unit),
     }));
-  }, [range, liveBuffer, history, rates, metal]);
+  }, [range, liveBuffer, history, rates, metal, unit]);
 
   const stats = useMemo(() => {
     const vals = series.flatMap((s) => [s.HB, s.MOSUN, s.IBJA]).filter((n) => n > 0);
@@ -112,7 +147,7 @@ export default function ChartsTab({
     const rawMin = Math.min(...vals);
     const rawMax = Math.max(...vals);
     const avg = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
-    const pad = Math.max(40, (rawMax - rawMin) * 0.16);
+    const pad = Math.max(15, (rawMax - rawMin) * 0.16);
     const firstVal = series[0]?.HB || series[0]?.MOSUN || 0;
     const lastVal = series[series.length - 1]?.HB || series[series.length - 1]?.MOSUN || 0;
     const diff = firstVal > 0 && lastVal > 0 ? lastVal - firstVal : 0;
@@ -154,6 +189,7 @@ export default function ChartsTab({
   const activeIndex = hoverIdx !== null && series[hoverIdx] ? hoverIdx : series.length - 1;
   const activePoint = series[activeIndex] || {};
   const activeNode = hbPoints[activeIndex] || { x: W, y: H / 2 };
+  const spreadDiff = (activePoint.HB || 0) - (activePoint.MOSUN || 0);
 
   const startLabel = series[0]?.label || '';
   const midLabel = series[Math.floor(series.length / 2)]?.label || '';
@@ -170,7 +206,7 @@ export default function ChartsTab({
         <div>
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
             <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-            Price Trends • Jodhpur {range !== 'LIVE' ? `(${range})` : 'Live'}
+            Price Trends • Jodhpur ({unit}) {range !== 'LIVE' ? `• ${range}` : '• Live'}
           </div>
           <div className="mt-1 flex items-baseline gap-2.5">
             <span className="font-mono-price text-3xl font-extrabold text-zinc-900 dark:text-[#E6CB94]">
@@ -195,16 +231,20 @@ export default function ChartsTab({
               </span>
             )}
           </div>
-          <div className="font-mono-price mt-1 flex items-center gap-2 text-[11px] text-zinc-500">
+          <div className="font-mono-price mt-1 flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
             <span>Sujangarh: ₹{Math.round(activePoint.MOSUN || 0).toLocaleString('en-IN')}</span>
             <span>•</span>
             <span>IBJA: ₹{Math.round(activePoint.IBJA || 0).toLocaleString('en-IN')}</span>
+            <span>•</span>
+            <span className="text-[#E5C158]">
+              Spread: {spreadDiff >= 0 ? '+' : ''}₹{Math.round(spreadDiff).toLocaleString('en-IN')}
+            </span>
           </div>
         </div>
 
         <button
           type="button"
-          onClick={() => loadHistory(range)}
+          onClick={() => loadHistory(range, true)}
           className="rounded-xl border border-zinc-200 dark:border-[#D4AF37]/30 bg-white dark:bg-[#15100B] p-2 text-zinc-500 dark:text-[#E6CB94]"
         >
           <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
@@ -237,7 +277,7 @@ export default function ChartsTab({
             </span>
           </div>
           <div className="font-mono-price rounded-full bg-[#D4AF37] px-3 py-0.5 text-[10px] font-bold text-[#0B0907]">
-            {activePoint.label || range} • ₹{Math.round(activePoint.HB || 0).toLocaleString('en-IN')}
+            {activePoint.label || range} • JDR ₹{Math.round(activePoint.HB || 0).toLocaleString('en-IN')} / SJG ₹{Math.round(activePoint.MOSUN || 0).toLocaleString('en-IN')}
           </div>
         </div>
 
@@ -262,7 +302,6 @@ export default function ChartsTab({
               </linearGradient>
             </defs>
 
-            {/* Horizontal Dashed Price Gridlines */}
             {[0.15, 0.5, 0.85].map((ratio) => (
               <line
                 key={ratio}
@@ -323,7 +362,6 @@ export default function ChartsTab({
           </svg>
         </div>
 
-        {/* X-Axis Span Labels */}
         {series.length >= 2 && (
           <div className="mt-1.5 flex items-center justify-between font-mono-price text-[9px] text-zinc-400">
             <span>{startLabel}</span>
@@ -332,7 +370,6 @@ export default function ChartsTab({
           </div>
         )}
 
-        {/* Dotted Track Timeframe Pills */}
         <div className="relative mt-4 flex items-center justify-between">
           <div
             aria-hidden="true"
